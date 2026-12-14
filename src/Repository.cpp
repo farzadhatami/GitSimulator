@@ -292,14 +292,12 @@ void Repository::checkoutSnapshot(
             commitHistory.at(headCommitId).getSnapshot();
     }
 
-    // Check for staged changes.
     if (stagingArea != previousSnapshot) {
         throw std::runtime_error(
             "Checkout blocked: staged changes exist."
         );
     }
 
-    // Check for modified or deleted tracked files.
     for (FileSnapshot::const_iterator it = stagingArea.begin();
          it != stagingArea.end(); ++it) {
 
@@ -315,7 +313,6 @@ void Repository::checkoutSnapshot(
         }
     }
 
-    // Identify untracked files.
     std::vector<std::string> untrackedFiles;
 
     for (FileSnapshot::const_iterator it = currentSnapshot.begin();
@@ -326,7 +323,6 @@ void Repository::checkoutSnapshot(
         }
     }
 
-    // Check whether an untracked file conflicts with a target file.
     for (std::size_t i = 0; i < untrackedFiles.size(); ++i) {
         for (FileSnapshot::const_iterator target =
                  targetSnapshot.begin();
@@ -367,7 +363,6 @@ void Repository::checkoutSnapshot(
         }
     }
 
-    // Remove tracked files that do not exist in the target snapshot.
     for (FileSnapshot::const_iterator it = stagingArea.begin();
          it != stagingArea.end(); ++it) {
 
@@ -376,7 +371,6 @@ void Repository::checkoutSnapshot(
         }
     }
 
-    // Write the target snapshot into the working directory.
     for (FileSnapshot::const_iterator it = targetSnapshot.begin();
          it != targetSnapshot.end(); ++it) {
 
@@ -386,7 +380,6 @@ void Repository::checkoutSnapshot(
         );
     }
 
-    // Update staging area.
     stagingArea = targetSnapshot;
 }
 
@@ -446,4 +439,115 @@ void Repository::checkoutCommit(
 
     headCommitId = commitId;
     detachedHead = true;
+}
+
+std::vector<std::string> Repository::diffFile(
+    const std::string& fileName,
+    FileSystem& fileSystem
+) const {
+    if (fileName.empty() || fileName.find('/') != std::string::npos) {
+        throw std::invalid_argument(
+            "A file name in the current directory is required."
+        );
+    }
+
+    std::string currentDirectory = fileSystem.pwd();
+
+    std::string absoluteFilePath;
+
+    if (currentDirectory == "/") {
+        absoluteFilePath = "/" + fileName;
+    } else {
+        absoluteFilePath = currentDirectory + "/" + fileName;
+    }
+
+    // Normalize repository root.
+    std::string normalizedRoot = rootPath;
+
+    while (normalizedRoot.size() > 1 &&
+           normalizedRoot[normalizedRoot.size() - 1] == '/') {
+        normalizedRoot.erase(normalizedRoot.size() - 1);
+    }
+
+    // Ensure the current file belongs to this repository.
+    std::string relativeFilePath;
+
+    if (normalizedRoot == "/") {
+        if (absoluteFilePath.size() <= 1 ||
+            absoluteFilePath[0] != '/') {
+            throw std::runtime_error(
+                "File is outside the repository."
+            );
+        }
+
+        relativeFilePath = absoluteFilePath.substr(1);
+    } else {
+        if (absoluteFilePath.size() <= normalizedRoot.size() ||
+            absoluteFilePath.compare(
+                0,
+                normalizedRoot.size(),
+                normalizedRoot
+            ) != 0 ||
+            absoluteFilePath[normalizedRoot.size()] != '/') {
+
+            throw std::runtime_error(
+                "File is outside the repository."
+            );
+        }
+
+        relativeFilePath =
+            absoluteFilePath.substr(normalizedRoot.size() + 1);
+    }
+
+    if (!fileSystem.fileExistsByAbsolutePath(absoluteFilePath)) {
+        throw std::runtime_error(
+            "File does not exist in the working directory."
+        );
+    }
+
+    FileSnapshot::const_iterator stagedFile =
+        stagingArea.find(relativeFilePath);
+
+    if (stagedFile == stagingArea.end()) {
+        throw std::runtime_error(
+            "Cannot diff an untracked file."
+        );
+    }
+
+    FileContent currentContent =
+        fileSystem.readFileByAbsolutePath(absoluteFilePath);
+
+    const FileContent& stagedContent = stagedFile->second;
+
+    std::vector<std::string> result;
+
+    std::size_t maxLines = currentContent.size();
+
+    if (stagedContent.size() > maxLines) {
+        maxLines = stagedContent.size();
+    }
+
+    for (std::size_t i = 0; i < maxLines; ++i) {
+        bool oldLineExists = i < stagedContent.size();
+        bool newLineExists = i < currentContent.size();
+
+        if (oldLineExists && newLineExists &&
+            stagedContent[i] == currentContent[i]) {
+            continue;
+        }
+
+        result.push_back(
+            "Line " + std::to_string(i + 1) + ":"
+        );
+
+        if (oldLineExists) {
+            result.push_back("- " + stagedContent[i]);
+        }
+
+        if (newLineExists) {
+            result.push_back("+ " + currentContent[i]);
+        }
+    }
+
+    return result;
 }

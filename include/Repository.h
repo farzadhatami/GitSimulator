@@ -4,6 +4,7 @@
 
 #include <string>
 #include <map>
+#include <vector>
 
 #include "Types.h"
 #include "Commit.h"
@@ -81,6 +82,11 @@ public:
         int commitId,
         FileSystem& fileSystem
     );
+
+    std::vector<std::string> diffFile(
+        const std::string& fileName,
+        FileSystem& fileSystem
+    ) const;
 };
 
 #endif
