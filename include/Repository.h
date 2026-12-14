@@ -1,0 +1,49 @@
+
+#ifndef REPOSITORY_H
+#define REPOSITORY_H
+
+#include <string>
+#include <map>
+
+#include "Types.h"
+#include "Commit.h"
+#include "Branch.h"
+
+class Repository {
+private:
+    std::string rootPath;
+
+    FileSnapshot stagingArea;
+
+    std::map<int, Commit> commitHistory;
+    std::map<std::string, Branch> branches;
+
+    std::string headBranchName;
+    int headCommitId;
+    bool detachedHead;
+
+    int nextCommitId;
+
+public:
+    explicit Repository(const std::string& rootPath);
+
+    const std::string& getRootPath() const;
+
+    FileSnapshot& getStagingArea();
+    const FileSnapshot& getStagingArea() const;
+
+    const std::map<int, Commit>& getCommitHistory() const;
+    const std::map<std::string, Branch>& getBranches() const;
+
+    const std::string& getHeadBranchName() const;
+    int getHeadCommitId() const;
+
+    bool isDetachedHead() const;
+
+    int getNextCommitId() const;
+
+    bool hasBranch(const std::string& branchName) const;
+    bool hasCommit(int commitId) const;
+};
+
+#endif
