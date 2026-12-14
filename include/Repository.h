@@ -8,6 +8,7 @@
 #include "Types.h"
 #include "Commit.h"
 #include "Branch.h"
+#include "UserConfig.h"
 
 class Repository {
 private:
@@ -44,6 +45,11 @@ public:
 
     bool hasBranch(const std::string& branchName) const;
     bool hasCommit(int commitId) const;
+
+    int createCommit(
+        const std::string& message,
+        const UserConfig& userConfig
+    );
 };
 
 #endif

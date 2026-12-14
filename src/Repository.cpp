@@ -1,6 +1,10 @@
 
 #include "Repository.h"
 
+#include <ctime>
+#include <stdexcept>
+#include <vector>
+
 Repository::Repository(const std::string& rootPath)
     : rootPath(rootPath),
       stagingArea(),
@@ -58,4 +62,66 @@ bool Repository::hasBranch(const std::string& branchName) const {
 
 bool Repository::hasCommit(int commitId) const {
     return commitHistory.find(commitId) != commitHistory.end();
+}
+
+int Repository::createCommit(
+    const std::string& message,
+    const UserConfig& userConfig
+) {
+    if (detachedHead) {
+        throw std::runtime_error(
+            "Cannot commit while in detached HEAD state."
+        );
+    }
+
+    if (!userConfig.isConfigured()) {
+        throw std::runtime_error(
+            "User name and email must be configured before committing."
+        );
+    }
+
+    if (headCommitId != -1 && !hasCommit(headCommitId)) {
+        throw std::runtime_error(
+            "HEAD points to an invalid commit."
+        );
+    }
+
+    FileSnapshot previousSnapshot;
+
+    std::vector<int> parentIds;
+
+    if (headCommitId != -1) {
+        previousSnapshot = commitHistory.at(headCommitId).getSnapshot();
+        parentIds.push_back(headCommitId);
+    }
+
+    if (stagingArea == previousSnapshot) {
+        throw std::runtime_error(
+            "No changes added to commit."
+        );
+    }
+
+    int newCommitId = nextCommitId;
+
+    Commit newCommit(
+        newCommitId,
+        parentIds,
+        message,
+        userConfig.getUserName(),
+        userConfig.getUserEmail(),
+        std::time(0),
+        stagingArea
+    );
+
+    commitHistory.insert(
+        std::make_pair(newCommitId, newCommit)
+    );
+
+    headCommitId = newCommitId;
+
+    branches.at(headBranchName).setCommitId(newCommitId);
+
+    ++nextCommitId;
+
+    return newCommitId;
 }
