@@ -2,8 +2,8 @@
 
 ## Scope
 Phase 1 and Phase 2 only.
-The simulated filesystem and Git data are stored in memory.
-No persistence, remote simulation, GUI, or Phase 3/4 features.
+The virtual filesystem and Git data are stored in memory.
+No persistence or Phase 3/4 features.
 
 ## Core Classes
 
@@ -11,36 +11,44 @@ No persistence, remote simulation, GUI, or Phase 3/4 features.
 - Owns the virtual root and current directory.
 - Implements pwd, mkdir, cd, ls, touch, echo, cat, and rm.
 - Provides file lookup and workspace snapshots.
+- Stores file content as vector<string>.
 
 ### File and Directory
 - Represent text files and directories.
-- File content is stored as vector<string>.
-- Directory owns its child files and directories.
+- Directory owns its child files and subdirectories.
+- Empty directories are excluded from commit snapshots.
+
+### UserConfig
+- Stores the configured username and email.
+- Is independent of Repository.
+- Can be configured before git init.
 
 ### Repository
-- Owns staging data, commits, branches, HEAD, and user configuration.
-- Provides repository initialization and state access.
+- Owns the staging snapshot, commits, branches, and HEAD.
+- Maintains commit IDs sequentially, starting at 1 per repository.
+- Stores commit snapshots and parent commit IDs.
 
 ### Commit
-- Stores sequential ID, parent commit IDs, message, author,
-  email, timestamp, and a complete tracked-file snapshot.
+- Stores ID, parent IDs, message, author, email,
+  timestamp, and a complete tracked-file snapshot.
 
 ### Branch
 - Stores a branch name and its target commit ID.
 
 ### GitEngine
 - Implements Git operations required by Phase 1 and Phase 2.
-- Coordinates FileSystem and Repository.
-- Handles checkout, diff, merge, and conflict resolution.
+- Coordinates FileSystem, Repository, and UserConfig.
+- Handles add, reset, commit, status, log, branch,
+  checkout, diff, merge, and conflict resolution.
 
 ### CommandParser
 - Parses commands and arguments.
 - Preserves quoted text, including echo content.
 
 ### Application
-- Runs the command prompt loop.
-- Dispatches parsed commands.
-- Catches exceptions and continues execution.
+- Owns the application lifecycle and command loop.
+- Coordinates CommandParser, FileSystem, UserConfig, and GitEngine.
+- Catches command exceptions and continues execution.
 
 ## Design Rules
 - C++11.
@@ -49,9 +57,9 @@ No persistence, remote simulation, GUI, or Phase 3/4 features.
 - Encapsulation and clear public interfaces.
 - Use exceptions for command errors.
 - Use ordered containers where deterministic output is required.
-- Empty directories are excluded from commit snapshots.
-- Commit IDs start at 1 and increase per repository.
+- Commit snapshots contain file paths relative to repository root.
 - Merge commits have two parent IDs.
+- All phase 1 and 2 data remains in memory.
 
 ## Collaboration Boundaries
 - FileSystem implementation: Farzad.
