@@ -6,8 +6,97 @@
 #include <stdexcept>
 #include <vector>
 
+namespace {
+
+std::string normalizeRepositoryRoot(const std::string& rootPath) {
+    if (rootPath.empty() || rootPath[0] != '/') {
+        throw std::invalid_argument(
+            "Repository root path must be absolute."
+        );
+    }
+
+    std::string normalizedRoot = rootPath;
+
+    while (normalizedRoot.size() > 1 &&
+           normalizedRoot[normalizedRoot.size() - 1] == '/') {
+        normalizedRoot.erase(normalizedRoot.size() - 1);
+    }
+
+    return normalizedRoot;
+}
+
+std::string toRelativePath(
+    const std::string& absolutePath,
+    const std::string& repositoryRoot
+) {
+    if (repositoryRoot == "/") {
+        if (absolutePath.size() <= 1 ||
+            absolutePath[0] != '/') {
+            throw std::runtime_error(
+                "File path is outside the repository."
+            );
+        }
+
+        return absolutePath.substr(1);
+    }
+
+    if (absolutePath.size() <= repositoryRoot.size() ||
+        absolutePath.compare(
+            0,
+            repositoryRoot.size(),
+            repositoryRoot
+        ) != 0 ||
+        absolutePath[repositoryRoot.size()] != '/') {
+
+        throw std::runtime_error(
+            "File path is outside the repository."
+        );
+    }
+
+    return absolutePath.substr(repositoryRoot.size() + 1);
+}
+
+std::string toAbsolutePath(
+    const std::string& relativePath,
+    const std::string& repositoryRoot
+) {
+    if (relativePath.empty() || relativePath[0] == '/') {
+        throw std::runtime_error(
+            "Invalid relative file path."
+        );
+    }
+
+    if (repositoryRoot == "/") {
+        return "/" + relativePath;
+    }
+
+    return repositoryRoot + "/" + relativePath;
+}
+
+FileSnapshot convertToRelativeSnapshot(
+    const FileSnapshot& absoluteSnapshot,
+    const std::string& repositoryRoot
+) {
+    FileSnapshot relativeSnapshot;
+
+    for (FileSnapshot::const_iterator it = absoluteSnapshot.begin();
+         it != absoluteSnapshot.end(); ++it) {
+
+        std::string relativePath =
+            toRelativePath(it->first, repositoryRoot);
+
+        relativeSnapshot.insert(
+            std::make_pair(relativePath, it->second)
+        );
+    }
+
+    return relativeSnapshot;
+}
+
+}
+
 Repository::Repository(const std::string& rootPath)
-    : rootPath(rootPath),
+    : rootPath(normalizeRepositoryRoot(rootPath)),
       stagingArea(),
       commitHistory(),
       branches(),
@@ -276,8 +365,16 @@ void Repository::checkoutSnapshot(
     const FileSnapshot& targetSnapshot,
     FileSystem& fileSystem
 ) {
-    FileSnapshot currentSnapshot =
+    // FileSystem returns absolute paths, while Repository stores
+    // snapshot paths relative to the repository root.
+    FileSnapshot absoluteCurrentSnapshot =
         fileSystem.snapshotFiles(rootPath);
+
+    FileSnapshot currentSnapshot =
+        convertToRelativeSnapshot(
+            absoluteCurrentSnapshot,
+            rootPath
+        );
 
     FileSnapshot previousSnapshot;
 
@@ -363,19 +460,23 @@ void Repository::checkoutSnapshot(
         }
     }
 
+    // Remove tracked files that do not exist in the target snapshot.
     for (FileSnapshot::const_iterator it = stagingArea.begin();
          it != stagingArea.end(); ++it) {
 
         if (targetSnapshot.find(it->first) == targetSnapshot.end()) {
-            fileSystem.removeFileByAbsolutePath(it->first);
+            fileSystem.removeFileByAbsolutePath(
+                toAbsolutePath(it->first, rootPath)
+            );
         }
     }
 
+    // Write target files using absolute paths required by FileSystem.
     for (FileSnapshot::const_iterator it = targetSnapshot.begin();
          it != targetSnapshot.end(); ++it) {
 
         fileSystem.writeFileByAbsolutePath(
-            it->first,
+            toAbsolutePath(it->first, rootPath),
             it->second
         );
     }
@@ -461,7 +562,6 @@ std::vector<std::string> Repository::diffFile(
         absoluteFilePath = currentDirectory + "/" + fileName;
     }
 
-    // Normalize repository root.
     std::string normalizedRoot = rootPath;
 
     while (normalizedRoot.size() > 1 &&
@@ -469,7 +569,6 @@ std::vector<std::string> Repository::diffFile(
         normalizedRoot.erase(normalizedRoot.size() - 1);
     }
 
-    // Ensure the current file belongs to this repository.
     std::string relativeFilePath;
 
     if (normalizedRoot == "/") {
