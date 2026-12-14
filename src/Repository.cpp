@@ -64,6 +64,42 @@ bool Repository::hasCommit(int commitId) const {
     return commitHistory.find(commitId) != commitHistory.end();
 }
 
+bool Repository::isValidBranchName(
+    const std::string& branchName
+) const {
+    if (branchName.empty()) {
+        return false;
+    }
+
+    bool containsNonDigit = false;
+
+    for (std::size_t i = 0; i < branchName.size(); ++i) {
+        char character = branchName[i];
+
+        bool isLetter =
+            (character >= 'a' && character <= 'z') ||
+            (character >= 'A' && character <= 'Z');
+
+        bool isDigit =
+            character >= '0' && character <= '9';
+
+        bool isAllowedSymbol =
+            character == '-' ||
+            character == '.' ||
+            character == '_';
+
+        if (!isLetter && !isDigit && !isAllowedSymbol) {
+            return false;
+        }
+
+        if (!isDigit) {
+            containsNonDigit = true;
+        }
+    }
+
+    return containsNonDigit;
+}
+
 int Repository::createCommit(
     const std::string& message,
     const UserConfig& userConfig
@@ -190,4 +226,47 @@ void Repository::resetStagedFile(const std::string& filePath) {
     } else {
         stagingArea.erase(filePath);
     }
+}
+
+void Repository::createBranch(const std::string& branchName) {
+    if (headCommitId == -1) {
+        throw std::runtime_error(
+            "Cannot create a branch before the first commit."
+        );
+    }
+
+    if (!isValidBranchName(branchName)) {
+        throw std::invalid_argument(
+            "Invalid branch name."
+        );
+    }
+
+    if (hasBranch(branchName)) {
+        throw std::runtime_error(
+            "Branch already exists."
+        );
+    }
+
+    branches.insert(
+        std::make_pair(
+            branchName,
+            Branch(branchName, headCommitId)
+        )
+    );
+}
+
+void Repository::deleteBranch(const std::string& branchName) {
+    if (!hasBranch(branchName)) {
+        throw std::runtime_error(
+            "Branch does not exist."
+        );
+    }
+
+    if (!detachedHead && branchName == headBranchName) {
+        throw std::runtime_error(
+            "Cannot delete the currently active branch."
+        );
+    }
+
+    branches.erase(branchName);
 }

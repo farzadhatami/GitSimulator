@@ -25,6 +25,8 @@ private:
 
     int nextCommitId;
 
+    bool isValidBranchName(const std::string& branchName) const;
+
 public:
     explicit Repository(const std::string& rootPath);
 
@@ -59,6 +61,9 @@ public:
     void stageFileDeletion(const std::string& filePath);
 
     void resetStagedFile(const std::string& filePath);
+
+    void createBranch(const std::string& branchName);
+    void deleteBranch(const std::string& branchName);
 };
 
 #endif
