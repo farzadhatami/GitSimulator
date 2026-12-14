@@ -10,6 +10,8 @@
 #include "Branch.h"
 #include "UserConfig.h"
 
+class FileSystem;
+
 class Repository {
 private:
     std::string rootPath;
@@ -26,6 +28,11 @@ private:
     int nextCommitId;
 
     bool isValidBranchName(const std::string& branchName) const;
+
+    void checkoutSnapshot(
+        const FileSnapshot& targetSnapshot,
+        FileSystem& fileSystem
+    );
 
 public:
     explicit Repository(const std::string& rootPath);
@@ -64,6 +71,16 @@ public:
 
     void createBranch(const std::string& branchName);
     void deleteBranch(const std::string& branchName);
+
+    void checkoutBranch(
+        const std::string& branchName,
+        FileSystem& fileSystem
+    );
+
+    void checkoutCommit(
+        int commitId,
+        FileSystem& fileSystem
+    );
 };
 
 #endif
