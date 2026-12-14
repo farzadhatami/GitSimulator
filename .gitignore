@@ -13,3 +13,4 @@ obj/
 
 # IDE files
 .vs/
+.vscode/
