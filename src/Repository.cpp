@@ -87,7 +87,6 @@ int Repository::createCommit(
     }
 
     FileSnapshot previousSnapshot;
-
     std::vector<int> parentIds;
 
     if (headCommitId != -1) {
@@ -124,4 +123,71 @@ int Repository::createCommit(
     ++nextCommitId;
 
     return newCommitId;
+}
+
+void Repository::addFileToStaging(
+    const std::string& filePath,
+    const FileContent& content
+) {
+    if (filePath.empty()) {
+        throw std::invalid_argument(
+            "File path cannot be empty."
+        );
+    }
+
+    stagingArea[filePath] = content;
+}
+
+void Repository::stageFileDeletion(const std::string& filePath) {
+    if (filePath.empty()) {
+        throw std::invalid_argument(
+            "File path cannot be empty."
+        );
+    }
+
+    bool existsInStaging =
+        stagingArea.find(filePath) != stagingArea.end();
+
+    bool existsInLastCommit = false;
+
+    if (headCommitId != -1) {
+        const FileSnapshot& lastSnapshot =
+            commitHistory.at(headCommitId).getSnapshot();
+
+        existsInLastCommit =
+            lastSnapshot.find(filePath) != lastSnapshot.end();
+    }
+
+    if (!existsInStaging && !existsInLastCommit) {
+        throw std::runtime_error(
+            "File is not tracked by the repository."
+        );
+    }
+
+    stagingArea.erase(filePath);
+}
+
+void Repository::resetStagedFile(const std::string& filePath) {
+    if (filePath.empty()) {
+        throw std::invalid_argument(
+            "File path cannot be empty."
+        );
+    }
+
+    if (headCommitId == -1) {
+        stagingArea.erase(filePath);
+        return;
+    }
+
+    const FileSnapshot& lastSnapshot =
+        commitHistory.at(headCommitId).getSnapshot();
+
+    FileSnapshot::const_iterator fileIterator =
+        lastSnapshot.find(filePath);
+
+    if (fileIterator != lastSnapshot.end()) {
+        stagingArea[filePath] = fileIterator->second;
+    } else {
+        stagingArea.erase(filePath);
+    }
 }

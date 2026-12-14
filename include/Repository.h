@@ -50,6 +50,15 @@ public:
         const std::string& message,
         const UserConfig& userConfig
     );
+
+    void addFileToStaging(
+        const std::string& filePath,
+        const FileContent& content
+    );
+
+    void stageFileDeletion(const std::string& filePath);
+
+    void resetStagedFile(const std::string& filePath);
 };
 
 #endif
