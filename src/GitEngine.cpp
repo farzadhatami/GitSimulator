@@ -359,6 +359,61 @@ std::vector<std::string> GitEngine::diff(
     return repository->diffFile(fileName, fileSystem);
 }
 
+std::vector<std::string> GitEngine::merge(
+    const std::string& branchName
+) {
+    ensureRepository();
+
+    std::vector<std::string> conflictedFiles;
+    std::vector<std::string> modifyDeleteFiles;
+
+    MergeResult result = repository->mergeBranch(
+        branchName,
+        fileSystem,
+        userConfig,
+        conflictedFiles,
+        modifyDeleteFiles
+    );
+
+    std::vector<std::string> messages;
+
+    if (result == MergeResult::ALREADY_UP_TO_DATE) {
+        messages.push_back("Already up to date");
+    } else if (result == MergeResult::FAST_FORWARD) {
+        messages.push_back("Fast-forward");
+    } else if (result == MergeResult::MERGED) {
+        messages.push_back("Merge completed.");
+    } else {
+        for (std::size_t i = 0; i < conflictedFiles.size(); ++i) {
+            const std::string& path = conflictedFiles[i];
+            bool isModifyDelete = false;
+
+            for (std::size_t j = 0; j < modifyDeleteFiles.size(); ++j) {
+                if (modifyDeleteFiles[j] == path) {
+                    isModifyDelete = true;
+                    break;
+                }
+            }
+
+            if (isModifyDelete) {
+                messages.push_back(
+                    "CONFLICT (modify/delete): " + path
+                );
+            } else {
+                messages.push_back(
+                    "CONFLICT (content): Merge conflict in " + path
+                );
+            }
+        }
+
+        messages.push_back(
+            "Automatic merge failed; fix conflicts and then commit the result."
+        );
+    }
+
+    return messages;
+}
+
 std::vector<std::string> GitEngine::status() const {
     ensureRepository();
 

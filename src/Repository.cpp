@@ -842,6 +842,34 @@ MergeResult Repository::mergeBranch(
         );
     }
 
+    // All merge modes require a clean tracked index and working tree.
+    const FileSnapshot& currentHeadSnapshot =
+        commitHistory.at(headCommitId).getSnapshot();
+
+    if (stagingArea != currentHeadSnapshot) {
+        throw std::runtime_error(
+            "Merge blocked: staged changes exist."
+        );
+    }
+
+    FileSnapshot currentWorkingSnapshot = convertToRelativeSnapshot(
+        fileSystem.snapshotFiles(rootPath),
+        rootPath
+    );
+
+    for (FileSnapshot::const_iterator tracked = currentHeadSnapshot.begin();
+         tracked != currentHeadSnapshot.end(); ++tracked) {
+        FileSnapshot::const_iterator working =
+            currentWorkingSnapshot.find(tracked->first);
+
+        if (working == currentWorkingSnapshot.end() ||
+            working->second != tracked->second) {
+            throw std::runtime_error(
+                "Merge blocked: tracked working files have local changes."
+            );
+        }
+    }
+
     std::map<std::string, Branch>::const_iterator targetBranch =
         branches.find(branchName);
 
@@ -876,12 +904,6 @@ MergeResult Repository::mergeBranch(
     int baseCommitId =
         findCommonAncestorCommit(headCommitId, targetCommitId);
 
-    if (baseCommitId == -1) {
-        throw std::runtime_error(
-            "Cannot merge branches with no common ancestor."
-        );
-    }
-
     FileSnapshot mergeSnapshot = buildMergeSnapshot(
         baseCommitId,
         targetCommitId,
@@ -896,7 +918,7 @@ MergeResult Repository::mergeBranch(
 
     if (conflictedFiles.empty()) {
         createCommit(
-            "Merge branch '" + branchName + "'",
+            "Merge branch '" + branchName + "' into " + headBranchName,
             userConfig
         );
         return MergeResult::MERGED;
@@ -1080,7 +1102,8 @@ FileSnapshot Repository::buildMergeSnapshot(
         );
     }
 
-    if (!hasCommit(baseCommitId) || !hasCommit(targetCommitId)) {
+    if ((baseCommitId != -1 && !hasCommit(baseCommitId)) ||
+        !hasCommit(targetCommitId)) {
         throw std::invalid_argument(
             "Merge snapshot references an unknown commit."
         );
@@ -1098,8 +1121,9 @@ FileSnapshot Repository::buildMergeSnapshot(
         );
     }
 
-    const FileSnapshot& baseSnapshot =
-        commitHistory.at(baseCommitId).getSnapshot();
+    FileSnapshot emptyBaseSnapshot;
+    const FileSnapshot& baseSnapshot = baseCommitId == -1 ?
+        emptyBaseSnapshot : commitHistory.at(baseCommitId).getSnapshot();
     const FileSnapshot& currentSnapshot =
         commitHistory.at(headCommitId).getSnapshot();
     const FileSnapshot& targetSnapshot =

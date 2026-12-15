@@ -161,7 +161,15 @@ void executeGitCommand(
             }
         }
 
-        if (!hasStagedChanges) {
+        bool mergeInProgress = false;
+        for (std::size_t i = 0; i < beforeCommit.size(); ++i) {
+            if (beforeCommit[i] == "Merge in progress") {
+                mergeInProgress = true;
+                break;
+            }
+        }
+
+        if (!hasStagedChanges && !mergeInProgress) {
             std::cout << (isClean ?
                 "nothing to commit, working tree clean" :
                 "no changes added to commit") << std::endl;
@@ -202,6 +210,9 @@ void executeGitCommand(
     }
     else if (command == "diff") {
         printLines(gitEngine.diff(readSingleArgument(input)));
+    }
+    else if (command == "merge") {
+        printLines(gitEngine.merge(readSingleArgument(input)));
     }
     else if (command == "status") {
         std::string extra;
