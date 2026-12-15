@@ -494,7 +494,13 @@ void Repository::stageFileDeletion(const std::string& filePath) {
             lastSnapshot.find(filePath) != lastSnapshot.end();
     }
 
-    if (!existsInStaging && !existsInLastCommit) {
+    bool isUnresolvedConflict =
+        mergeInProgress &&
+        unresolvedConflicts.find(filePath) != unresolvedConflicts.end();
+
+    if (!existsInStaging &&
+        !existsInLastCommit &&
+        !isUnresolvedConflict) {
         throw std::runtime_error(
             "File is not tracked by the repository."
         );
@@ -696,6 +702,207 @@ void Repository::checkoutSnapshot(
     }
 
     stagingArea = targetSnapshot;
+}
+
+void Repository::applyMergeSnapshot(
+    const FileSnapshot& mergeSnapshot,
+    const std::vector<std::string>& conflictedFiles,
+    FileSystem& fileSystem
+) {
+    if (headCommitId == -1 || !hasCommit(headCommitId)) {
+        throw std::runtime_error(
+            "Cannot apply a merge without a valid HEAD commit."
+        );
+    }
+
+    const FileSnapshot& headSnapshot =
+        commitHistory.at(headCommitId).getSnapshot();
+
+    if (stagingArea != headSnapshot) {
+        throw std::runtime_error(
+            "Merge blocked: staged changes exist."
+        );
+    }
+
+    FileSnapshot currentSnapshot = convertToRelativeSnapshot(
+        fileSystem.snapshotFiles(rootPath),
+        rootPath
+    );
+
+    for (FileSnapshot::const_iterator it = headSnapshot.begin();
+         it != headSnapshot.end(); ++it) {
+        FileSnapshot::const_iterator currentFile =
+            currentSnapshot.find(it->first);
+
+        if (currentFile == currentSnapshot.end() ||
+            currentFile->second != it->second) {
+            throw std::runtime_error(
+                "Merge blocked: tracked working files have local changes."
+            );
+        }
+    }
+
+    // Untracked files must not be overwritten by the merge result.
+    for (FileSnapshot::const_iterator current = currentSnapshot.begin();
+         current != currentSnapshot.end(); ++current) {
+        if (headSnapshot.find(current->first) != headSnapshot.end()) {
+            continue;
+        }
+
+        for (FileSnapshot::const_iterator target = mergeSnapshot.begin();
+             target != mergeSnapshot.end(); ++target) {
+            const std::string& untrackedPath = current->first;
+            const std::string& targetPath = target->first;
+
+            bool exactMatch = untrackedPath == targetPath;
+            bool untrackedBlocksTarget =
+                targetPath.size() > untrackedPath.size() &&
+                targetPath.compare(0, untrackedPath.size(), untrackedPath) == 0 &&
+                targetPath[untrackedPath.size()] == '/';
+            bool targetBlocksUntracked =
+                untrackedPath.size() > targetPath.size() &&
+                untrackedPath.compare(0, targetPath.size(), targetPath) == 0 &&
+                untrackedPath[targetPath.size()] == '/';
+
+            if (exactMatch || untrackedBlocksTarget || targetBlocksUntracked) {
+                throw std::runtime_error(
+                    "Merge blocked: untracked file would be overwritten: " +
+                    untrackedPath
+                );
+            }
+        }
+    }
+
+    // Remove tracked files that are absent from the merge result.
+    for (FileSnapshot::const_iterator it = headSnapshot.begin();
+         it != headSnapshot.end(); ++it) {
+        if (mergeSnapshot.find(it->first) == mergeSnapshot.end() &&
+            fileSystem.fileExistsByAbsolutePath(
+                toAbsolutePath(it->first, rootPath)
+            )) {
+            fileSystem.removeFileByAbsolutePath(
+                toAbsolutePath(it->first, rootPath)
+            );
+        }
+    }
+
+    // Write merged files, including conflict markers where required.
+    for (FileSnapshot::const_iterator it = mergeSnapshot.begin();
+         it != mergeSnapshot.end(); ++it) {
+        fileSystem.writeFileByAbsolutePath(
+            toAbsolutePath(it->first, rootPath),
+            it->second
+        );
+    }
+
+    // Non-conflicting results are staged. Conflicting paths retain their
+    // current-branch staging state until the user resolves them with add/rm.
+    FileSnapshot mergedStaging = mergeSnapshot;
+
+    for (std::size_t i = 0; i < conflictedFiles.size(); ++i) {
+        const std::string& path = conflictedFiles[i];
+        mergedStaging.erase(path);
+
+        FileSnapshot::const_iterator currentVersion =
+            headSnapshot.find(path);
+
+        if (currentVersion != headSnapshot.end()) {
+            mergedStaging[path] = currentVersion->second;
+        }
+    }
+
+    stagingArea.swap(mergedStaging);
+}
+
+MergeResult Repository::mergeBranch(
+    const std::string& branchName,
+    FileSystem& fileSystem,
+    const UserConfig& userConfig,
+    std::vector<std::string>& conflictedFiles,
+    std::vector<std::string>& modifyDeleteFiles
+) {
+    conflictedFiles.clear();
+    modifyDeleteFiles.clear();
+
+    if (detachedHead) {
+        throw std::runtime_error(
+            "Cannot merge while in detached HEAD state."
+        );
+    }
+
+    if (mergeInProgress) {
+        throw std::runtime_error(
+            "A merge is already in progress."
+        );
+    }
+
+    if (headCommitId == -1 || !hasCommit(headCommitId)) {
+        throw std::runtime_error(
+            "Cannot merge before the first commit."
+        );
+    }
+
+    std::map<std::string, Branch>::const_iterator targetBranch =
+        branches.find(branchName);
+
+    if (targetBranch == branches.end()) {
+        throw std::runtime_error("Merge branch does not exist.");
+    }
+
+    int targetCommitId = targetBranch->second.getCommitId();
+
+    if (!hasCommit(targetCommitId)) {
+        throw std::runtime_error(
+            "Merge branch does not point to a valid commit."
+        );
+    }
+
+    if (targetCommitId == headCommitId ||
+        isAncestorCommit(targetCommitId, headCommitId)) {
+        return MergeResult::ALREADY_UP_TO_DATE;
+    }
+
+    if (isAncestorCommit(headCommitId, targetCommitId)) {
+        fastForwardCurrentBranch(targetCommitId, fileSystem);
+        return MergeResult::FAST_FORWARD;
+    }
+
+    if (!userConfig.isConfigured()) {
+        throw std::runtime_error(
+            "User name and email must be configured before merging."
+        );
+    }
+
+    int baseCommitId =
+        findCommonAncestorCommit(headCommitId, targetCommitId);
+
+    if (baseCommitId == -1) {
+        throw std::runtime_error(
+            "Cannot merge branches with no common ancestor."
+        );
+    }
+
+    FileSnapshot mergeSnapshot = buildMergeSnapshot(
+        baseCommitId,
+        targetCommitId,
+        branchName,
+        conflictedFiles,
+        modifyDeleteFiles
+    );
+
+    applyMergeSnapshot(mergeSnapshot, conflictedFiles, fileSystem);
+
+    beginMerge(targetCommitId, conflictedFiles);
+
+    if (conflictedFiles.empty()) {
+        createCommit(
+            "Merge branch '" + branchName + "'",
+            userConfig
+        );
+        return MergeResult::MERGED;
+    }
+
+    return MergeResult::CONFLICTS;
 }
 
 void Repository::checkoutBranch(

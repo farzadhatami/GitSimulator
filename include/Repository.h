@@ -14,6 +14,13 @@
 
 class FileSystem;
 
+enum class MergeResult {
+    ALREADY_UP_TO_DATE,
+    FAST_FORWARD,
+    MERGED,
+    CONFLICTS
+};
+
 class Repository {
 private:
     std::string rootPath;
@@ -38,6 +45,12 @@ private:
 
     void checkoutSnapshot(
         const FileSnapshot& targetSnapshot,
+        FileSystem& fileSystem
+    );
+
+    void applyMergeSnapshot(
+        const FileSnapshot& mergeSnapshot,
+        const std::vector<std::string>& conflictedFiles,
         FileSystem& fileSystem
     );
 
@@ -101,6 +114,14 @@ public:
     void fastForwardCurrentBranch(
         int targetCommitId,
         FileSystem& fileSystem
+    );
+
+    MergeResult mergeBranch(
+        const std::string& branchName,
+        FileSystem& fileSystem,
+        const UserConfig& userConfig,
+        std::vector<std::string>& conflictedFiles,
+        std::vector<std::string>& modifyDeleteFiles
     );
 
     int findCommonAncestorCommit(
