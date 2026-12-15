@@ -262,6 +262,58 @@ const std::string& GitEngine::getCurrentBranchName() const {
     return repository->getHeadBranchName();
 }
 
+std::vector<std::string> GitEngine::listBranches() const {
+    ensureRepository();
+
+    std::vector<std::string> result;
+    const std::map<std::string, Branch>& branches =
+        repository->getBranches();
+
+    for (std::map<std::string, Branch>::const_iterator it = branches.begin();
+         it != branches.end(); ++it) {
+        const bool isCurrent = !repository->isDetachedHead() &&
+            it->first == repository->getHeadBranchName();
+
+        result.push_back(
+            std::string(isCurrent ? "* " : "  ") + it->first
+        );
+    }
+
+    if (repository->isDetachedHead()) {
+        result.insert(
+            result.begin(),
+            "* (HEAD detached at " +
+                std::to_string(repository->getHeadCommitId()) + ")"
+        );
+    }
+
+    return result;
+}
+
+void GitEngine::createBranch(const std::string& branchName) {
+    ensureRepository();
+
+    if (repository->isMergeInProgress()) {
+        throw std::runtime_error(
+            "Cannot create a branch while a merge is in progress."
+        );
+    }
+
+    repository->createBranch(branchName);
+}
+
+void GitEngine::deleteBranch(const std::string& branchName) {
+    ensureRepository();
+
+    if (repository->isMergeInProgress()) {
+        throw std::runtime_error(
+            "Cannot delete a branch while a merge is in progress."
+        );
+    }
+
+    repository->deleteBranch(branchName);
+}
+
 std::vector<std::string> GitEngine::status() const {
     ensureRepository();
 

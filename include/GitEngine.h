@@ -38,6 +38,9 @@ public:
     int commit(const std::string& message);
     void reset(const std::string& path);
     const std::string& getCurrentBranchName() const;
+    std::vector<std::string> listBranches() const;
+    void createBranch(const std::string& branchName);
+    void deleteBranch(const std::string& branchName);
 
     std::vector<std::string> status() const;
     std::vector<std::string> log() const;

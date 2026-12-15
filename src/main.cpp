@@ -172,6 +172,30 @@ void executeGitCommand(
         std::cout << "[" << gitEngine.getCurrentBranchName() << " "
                   << commitId << "] " << message << std::endl;
     }
+    else if (command == "branch") {
+        std::string firstArgument;
+        if (!(input >> firstArgument)) {
+            printLines(gitEngine.listBranches());
+            return;
+        }
+
+        if (firstArgument == "-d") {
+            const std::string branchName = readSingleArgument(input);
+            gitEngine.deleteBranch(branchName);
+            std::cout << "Deleted branch " << branchName << std::endl;
+            return;
+        }
+
+        std::string extra;
+        if (input >> extra) {
+            throw std::runtime_error(
+                "Usage: git branch [branch-name] | git branch -d <branch-name>"
+            );
+        }
+
+        gitEngine.createBranch(firstArgument);
+        std::cout << "Created branch " << firstArgument << std::endl;
+    }
     else if (command == "status") {
         std::string extra;
         if (input >> extra) {
