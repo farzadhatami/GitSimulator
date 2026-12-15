@@ -122,6 +122,27 @@ int main() {
             "Third commit ID should be 3."
         );
 
+        fileSystem.cd("nested");
+        fileSystem.echo("modified but not staged", "inside.txt", false);
+        gitEngine.add("inside.txt");
+        gitEngine.reset("inside.txt");
+
+        status = gitEngine.status();
+        require(
+            !containsLine(status, "Changes to be committed:"),
+            "Reset should remove the selected file from staging."
+        );
+        require(
+            containsLine(status, "Changes not staged for commit:") &&
+            containsLine(status, "  modified: nested/inside.txt"),
+            "Reset should preserve the working-directory modification."
+        );
+        require(
+            fileSystem.cat("inside.txt").at(0) == "modified but not staged",
+            "Reset must not modify the working-directory file."
+        );
+        fileSystem.cd("..");
+
         fileSystem.touch("untracked.txt");
         status = gitEngine.status();
         require(

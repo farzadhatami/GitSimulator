@@ -1,15 +1,18 @@
-﻿#include "FileSystem.h"
+#include "FileSystem.h"
+#include "GitEngine.h"
+#include "UserConfig.h"
 
 #include <iostream>
 #include <sstream>
 #include <string>
 #include <exception>
+#include <vector>
+#include <stdexcept>
 
 namespace {
 
 std::string trim(const std::string& value) {
     const std::string whitespace = " \t\r\n";
-
     const std::size_t first = value.find_first_not_of(whitespace);
 
     if (first == std::string::npos) {
@@ -17,7 +20,6 @@ std::string trim(const std::string& value) {
     }
 
     const std::size_t last = value.find_last_not_of(whitespace);
-
     return value.substr(first, last - first + 1);
 }
 
@@ -32,6 +34,33 @@ std::string readSingleArgument(std::istringstream& input) {
     return argument;
 }
 
+std::string readQuotedArgument(std::istringstream& input) {
+    input >> std::ws;
+
+    char openingQuote = '\0';
+    if (!input.get(openingQuote) || openingQuote != '"') {
+        throw std::runtime_error("Expected a quoted argument.");
+    }
+
+    std::string value;
+    if (!std::getline(input, value, '"')) {
+        throw std::runtime_error("Missing closing quotation mark.");
+    }
+
+    input >> std::ws;
+    if (!input.eof()) {
+        throw std::runtime_error("Unexpected extra arguments.");
+    }
+
+    return value;
+}
+
+void printLines(const std::vector<std::string>& lines) {
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        std::cout << lines[i] << std::endl;
+    }
+}
+
 void executeEcho(
     FileSystem& fileSystem,
     const std::string& line,
@@ -44,16 +73,12 @@ void executeEcho(
     }
 
     const std::size_t closingQuote = arguments.find('"', 1);
-
     if (closingQuote == std::string::npos) {
         throw std::runtime_error("Missing closing quotation mark.");
     }
 
-    const std::string content =
-        arguments.substr(1, closingQuote - 1);
-
+    const std::string content = arguments.substr(1, closingQuote - 1);
     std::string remaining = trim(arguments.substr(closingQuote + 1));
-
     std::istringstream input(remaining);
 
     std::string operation;
@@ -71,22 +96,127 @@ void executeEcho(
     fileSystem.echo(content, fileName, operation == ">>");
 }
 
-void executeCommand(FileSystem& fileSystem, const std::string& line) {
+void executeGitCommand(
+    GitEngine& gitEngine,
+    UserConfig& userConfig,
+    const std::string& line
+) {
     std::istringstream input(line);
+    std::string gitToken;
+    std::string command;
 
+    input >> gitToken >> command;
+
+    if (gitToken != "git" || command.empty()) {
+        throw std::runtime_error("Invalid git command.");
+    }
+
+    if (command == "config") {
+        std::string key;
+        if (!(input >> key)) {
+            throw std::runtime_error("Usage: git config user.name|user.email \"value\"");
+        }
+
+        const std::string value = readQuotedArgument(input);
+        if (key == "user.name") {
+            userConfig.setUserName(value);
+        } else if (key == "user.email") {
+            userConfig.setUserEmail(value);
+        } else {
+            throw std::runtime_error("Unsupported configuration key: " + key);
+        }
+    }
+    else if (command == "init") {
+        std::string extra;
+        if (input >> extra) {
+            throw std::runtime_error("git init does not accept arguments.");
+        }
+        gitEngine.init();
+        std::cout << "Initialized empty Git repository in "
+                  << "virtual path " << "(current directory)" << std::endl;
+    }
+    else if (command == "add") {
+        gitEngine.add(readSingleArgument(input));
+    }
+    else if (command == "reset") {
+        gitEngine.reset(readSingleArgument(input));
+    }
+    else if (command == "commit") {
+        std::string option;
+        if (!(input >> option) || option != "-m") {
+            throw std::runtime_error("Usage: git commit -m \"message\"");
+        }
+
+        const std::string message = readQuotedArgument(input);
+        const std::vector<std::string> beforeCommit = gitEngine.status();
+        bool hasStagedChanges = false;
+        bool isClean = false;
+
+        for (std::size_t i = 0; i < beforeCommit.size(); ++i) {
+            if (beforeCommit[i] == "Changes to be committed:") {
+                hasStagedChanges = true;
+            }
+            if (beforeCommit[i] == "nothing to commit, working tree clean") {
+                isClean = true;
+            }
+        }
+
+        if (!hasStagedChanges) {
+            std::cout << (isClean ?
+                "nothing to commit, working tree clean" :
+                "no changes added to commit") << std::endl;
+            return;
+        }
+
+        const int commitId = gitEngine.commit(message);
+        std::cout << "[" << gitEngine.getCurrentBranchName() << " "
+                  << commitId << "] " << message << std::endl;
+    }
+    else if (command == "status") {
+        std::string extra;
+        if (input >> extra) {
+            throw std::runtime_error("git status does not accept arguments.");
+        }
+        printLines(gitEngine.status());
+    }
+    else if (command == "log") {
+        std::string extra;
+        if (input >> extra) {
+            throw std::runtime_error("git log does not accept arguments.");
+        }
+
+        const std::vector<std::string> history = gitEngine.log();
+        if (history.size() == 1 && history[0] == "No commits yet.") {
+            throw std::runtime_error("No commits yet.");
+        }
+        printLines(history);
+    }
+    else {
+        throw std::runtime_error("Unknown git command: " + command);
+    }
+}
+
+void executeCommand(
+    FileSystem& fileSystem,
+    GitEngine& gitEngine,
+    UserConfig& userConfig,
+    const std::string& line
+) {
+    std::istringstream input(line);
     std::string command;
 
     if (!(input >> command)) {
         return;
     }
 
-    if (command == "pwd") {
+    if (command == "git") {
+        executeGitCommand(gitEngine, userConfig, line);
+    }
+    else if (command == "pwd") {
         std::string extra;
-
         if (input >> extra) {
             throw std::runtime_error("pwd does not accept arguments.");
         }
-
         std::cout << fileSystem.pwd() << std::endl;
     }
     else if (command == "mkdir") {
@@ -97,16 +227,10 @@ void executeCommand(FileSystem& fileSystem, const std::string& line) {
     }
     else if (command == "ls") {
         std::string extra;
-
         if (input >> extra) {
             throw std::runtime_error("ls does not accept arguments.");
         }
-
-        const std::vector<std::string> entries = fileSystem.ls();
-
-        for (std::size_t i = 0; i < entries.size(); ++i) {
-            std::cout << entries[i] << std::endl;
-        }
+        printLines(fileSystem.ls());
     }
     else if (command == "touch") {
         fileSystem.touch(readSingleArgument(input));
@@ -115,23 +239,17 @@ void executeCommand(FileSystem& fileSystem, const std::string& line) {
         executeEcho(fileSystem, line, command.size());
     }
     else if (command == "cat") {
-        const std::string fileName = readSingleArgument(input);
-        const FileContent content = fileSystem.cat(fileName);
-
-        for (std::size_t i = 0; i < content.size(); ++i) {
-            std::cout << content[i] << std::endl;
-        }
+        const FileContent content = fileSystem.cat(readSingleArgument(input));
+        printLines(content);
     }
     else if (command == "rm") {
         fileSystem.rm(readSingleArgument(input));
     }
     else if (command == "exit") {
         std::string extra;
-
         if (input >> extra) {
             throw std::runtime_error("exit does not accept arguments.");
         }
-
         throw 0;
     }
     else {
@@ -143,6 +261,8 @@ void executeCommand(FileSystem& fileSystem, const std::string& line) {
 
 int main() {
     FileSystem fileSystem;
+    UserConfig userConfig;
+    GitEngine gitEngine(fileSystem, userConfig);
     std::string line;
 
     while (true) {
@@ -154,7 +274,7 @@ int main() {
         }
 
         try {
-            executeCommand(fileSystem, line);
+            executeCommand(fileSystem, gitEngine, userConfig, line);
         }
         catch (int) {
             break;

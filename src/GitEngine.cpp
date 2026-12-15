@@ -241,6 +241,27 @@ int GitEngine::commit(const std::string& message) {
     return repository->createCommit(message, userConfig);
 }
 
+void GitEngine::reset(const std::string& path) {
+    ensureRepository();
+
+    const std::string absolutePath = resolveAbsolutePath(path);
+    const std::string& rootPath = repository->getRootPath();
+
+    if (absolutePath != rootPath &&
+        !isPathInsideDirectory(absolutePath, rootPath)) {
+        throw std::runtime_error("Path is outside the repository: " + path);
+    }
+
+    const std::string relativePath =
+        toRepositoryRelativePath(absolutePath);
+    repository->resetStagedFile(relativePath);
+}
+
+const std::string& GitEngine::getCurrentBranchName() const {
+    ensureRepository();
+    return repository->getHeadBranchName();
+}
+
 std::vector<std::string> GitEngine::status() const {
     ensureRepository();
 

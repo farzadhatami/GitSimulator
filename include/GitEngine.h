@@ -36,6 +36,8 @@ public:
     void init();
     void add(const std::string& path);
     int commit(const std::string& message);
+    void reset(const std::string& path);
+    const std::string& getCurrentBranchName() const;
 
     std::vector<std::string> status() const;
     std::vector<std::string> log() const;
