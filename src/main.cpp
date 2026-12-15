@@ -196,6 +196,10 @@ void executeGitCommand(
         gitEngine.createBranch(firstArgument);
         std::cout << "Created branch " << firstArgument << std::endl;
     }
+    else if (command == "checkout") {
+        const std::string target = readSingleArgument(input);
+        std::cout << gitEngine.checkout(target) << std::endl;
+    }
     else if (command == "status") {
         std::string extra;
         if (input >> extra) {

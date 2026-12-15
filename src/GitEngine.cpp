@@ -5,6 +5,7 @@
 #include "UserConfig.h"
 
 #include <algorithm>
+#include <climits>
 #include <sstream>
 #include <stdexcept>
 
@@ -312,6 +313,43 @@ void GitEngine::deleteBranch(const std::string& branchName) {
     }
 
     repository->deleteBranch(branchName);
+}
+
+std::string GitEngine::checkout(const std::string& target) {
+    ensureRepository();
+
+    if (target.empty()) {
+        throw std::invalid_argument("Checkout target cannot be empty.");
+    }
+
+    if (repository->hasBranch(target)) {
+        if (!repository->isDetachedHead() &&
+            repository->getHeadBranchName() == target) {
+            return "Already on '" + target + "'";
+        }
+
+        repository->checkoutBranch(target, fileSystem);
+        return "Switched to branch '" + target + "'";
+    }
+
+    int commitId = 0;
+    for (std::size_t i = 0; i < target.size(); ++i) {
+        const char character = target[i];
+        if (character < '0' || character > '9') {
+            throw std::runtime_error(
+                "Branch or commit does not exist: " + target
+            );
+        }
+
+        const int digit = character - '0';
+        if (commitId > (INT_MAX - digit) / 10) {
+            throw std::invalid_argument("Invalid commit ID: " + target);
+        }
+        commitId = commitId * 10 + digit;
+    }
+
+    repository->checkoutCommit(commitId, fileSystem);
+    return "HEAD is now at " + std::to_string(commitId);
 }
 
 std::vector<std::string> GitEngine::status() const {
