@@ -5,6 +5,7 @@
 #include <string>
 #include <map>
 #include <vector>
+#include <set>
 
 #include "Types.h"
 #include "Commit.h"
@@ -28,6 +29,10 @@ private:
 
     int nextCommitId;
 
+    bool mergeInProgress;
+    int mergeTargetCommitId;
+    std::set<std::string> unresolvedConflicts;
+
     bool isValidBranchName(const std::string& branchName) const;
 
     void checkoutSnapshot(
@@ -50,6 +55,15 @@ public:
     int getHeadCommitId() const;
 
     bool isDetachedHead() const;
+
+    bool isMergeInProgress() const;
+    int getMergeTargetCommitId() const;
+    const std::set<std::string>& getUnresolvedConflicts() const;
+
+    void beginMerge(
+        int targetCommitId,
+        const std::vector<std::string>& conflictedFiles
+    );
 
     int getNextCommitId() const;
 

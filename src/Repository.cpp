@@ -5,6 +5,7 @@
 #include <ctime>
 #include <stdexcept>
 #include <vector>
+#include <set>
 
 namespace {
 
@@ -103,7 +104,10 @@ Repository::Repository(const std::string& rootPath)
       headBranchName("main"),
       headCommitId(-1),
       detachedHead(false),
-      nextCommitId(1) {
+      nextCommitId(1),
+      mergeInProgress(false),
+      mergeTargetCommitId(-1),
+      unresolvedConflicts() {
 
     branches.insert(
         std::make_pair("main", Branch("main", -1))
@@ -140,6 +144,69 @@ int Repository::getHeadCommitId() const {
 
 bool Repository::isDetachedHead() const {
     return detachedHead;
+}
+
+bool Repository::isMergeInProgress() const {
+    return mergeInProgress;
+}
+
+int Repository::getMergeTargetCommitId() const {
+    return mergeTargetCommitId;
+}
+
+const std::set<std::string>& Repository::getUnresolvedConflicts() const {
+    return unresolvedConflicts;
+}
+
+void Repository::beginMerge(
+    int targetCommitId,
+    const std::vector<std::string>& conflictedFiles
+) {
+    if (detachedHead) {
+        throw std::runtime_error(
+            "Cannot merge while in detached HEAD state."
+        );
+    }
+
+    if (mergeInProgress) {
+        throw std::runtime_error(
+            "A merge is already in progress."
+        );
+    }
+
+    if (headCommitId == -1 || !hasCommit(headCommitId)) {
+        throw std::runtime_error(
+            "Cannot merge before the first commit."
+        );
+    }
+
+    if (!hasCommit(targetCommitId)) {
+        throw std::runtime_error(
+            "Merge target commit does not exist."
+        );
+    }
+
+    if (targetCommitId == headCommitId) {
+        throw std::invalid_argument(
+            "Merge target must differ from HEAD."
+        );
+    }
+
+    std::set<std::string> conflicts;
+
+    for (std::size_t i = 0; i < conflictedFiles.size(); ++i) {
+        if (conflictedFiles[i].empty()) {
+            throw std::invalid_argument(
+                "Conflict file path cannot be empty."
+            );
+        }
+
+        conflicts.insert(conflictedFiles[i]);
+    }
+
+    mergeTargetCommitId = targetCommitId;
+    unresolvedConflicts = conflicts;
+    mergeInProgress = true;
 }
 
 int Repository::getNextCommitId() const {
@@ -206,6 +273,12 @@ int Repository::createCommit(
         );
     }
 
+    if (mergeInProgress && !unresolvedConflicts.empty()) {
+        throw std::runtime_error(
+            "Cannot complete merge: unresolved conflicts remain."
+        );
+    }
+
     if (headCommitId != -1 && !hasCommit(headCommitId)) {
         throw std::runtime_error(
             "HEAD points to an invalid commit."
@@ -220,7 +293,17 @@ int Repository::createCommit(
         parentIds.push_back(headCommitId);
     }
 
-    if (stagingArea == previousSnapshot) {
+    if (mergeInProgress) {
+        if (!hasCommit(mergeTargetCommitId)) {
+            throw std::runtime_error(
+                "Merge target commit no longer exists."
+            );
+        }
+
+        parentIds.push_back(mergeTargetCommitId);
+    }
+
+    if (!mergeInProgress && stagingArea == previousSnapshot) {
         throw std::runtime_error(
             "No changes added to commit."
         );
@@ -248,6 +331,12 @@ int Repository::createCommit(
 
     ++nextCommitId;
 
+    if (mergeInProgress) {
+        mergeInProgress = false;
+        mergeTargetCommitId = -1;
+        unresolvedConflicts.clear();
+    }
+
     return newCommitId;
 }
 
@@ -262,6 +351,10 @@ void Repository::addFileToStaging(
     }
 
     stagingArea[filePath] = content;
+
+    if (mergeInProgress) {
+        unresolvedConflicts.erase(filePath);
+    }
 }
 
 void Repository::stageFileDeletion(const std::string& filePath) {
@@ -291,6 +384,10 @@ void Repository::stageFileDeletion(const std::string& filePath) {
     }
 
     stagingArea.erase(filePath);
+
+    if (mergeInProgress) {
+        unresolvedConflicts.erase(filePath);
+    }
 }
 
 void Repository::resetStagedFile(const std::string& filePath) {
@@ -488,6 +585,12 @@ void Repository::checkoutBranch(
     const std::string& branchName,
     FileSystem& fileSystem
 ) {
+    if (mergeInProgress) {
+        throw std::runtime_error(
+            "Cannot checkout while a merge is in progress."
+        );
+    }
+
     std::map<std::string, Branch>::const_iterator branchIterator =
         branches.find(branchName);
 
@@ -527,6 +630,12 @@ void Repository::checkoutCommit(
     int commitId,
     FileSystem& fileSystem
 ) {
+    if (mergeInProgress) {
+        throw std::runtime_error(
+            "Cannot checkout while a merge is in progress."
+        );
+    }
+
     if (!hasCommit(commitId)) {
         throw std::runtime_error(
             "Commit does not exist."
