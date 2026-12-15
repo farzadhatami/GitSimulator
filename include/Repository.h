@@ -103,6 +103,19 @@ public:
         FileSystem& fileSystem
     );
 
+    int findCommonAncestorCommit(
+        int firstCommitId,
+        int secondCommitId
+    ) const;
+
+    FileSnapshot buildMergeSnapshot(
+        int baseCommitId,
+        int targetCommitId,
+        const std::string& targetBranchName,
+        std::vector<std::string>& conflictedFiles,
+        std::vector<std::string>& modifyDeleteFiles
+    ) const;
+
     std::vector<std::string> diffFile(
         const std::string& fileName,
         FileSystem& fileSystem

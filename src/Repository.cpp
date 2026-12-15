@@ -94,6 +94,83 @@ FileSnapshot convertToRelativeSnapshot(
     return relativeSnapshot;
 }
 
+
+FileContent mergeFileContents(
+    const FileContent& baseContent,
+    const FileContent& currentContent,
+    const FileContent& targetContent,
+    const std::string& targetBranchName,
+    bool& hasConflict
+) {
+    if (currentContent == targetContent) {
+        return currentContent;
+    }
+
+    if (currentContent == baseContent) {
+        return targetContent;
+    }
+
+    if (targetContent == baseContent) {
+        return currentContent;
+    }
+
+    FileContent mergedContent;
+    std::size_t lineCount = baseContent.size();
+
+    if (currentContent.size() > lineCount) {
+        lineCount = currentContent.size();
+    }
+    if (targetContent.size() > lineCount) {
+        lineCount = targetContent.size();
+    }
+
+    for (std::size_t i = 0; i < lineCount; ++i) {
+        bool hasBaseLine = i < baseContent.size();
+        bool hasCurrentLine = i < currentContent.size();
+        bool hasTargetLine = i < targetContent.size();
+
+        std::string baseLine = hasBaseLine ? baseContent[i] : "";
+        std::string currentLine =
+            hasCurrentLine ? currentContent[i] : "";
+        std::string targetLine =
+            hasTargetLine ? targetContent[i] : "";
+
+        if (hasCurrentLine == hasTargetLine &&
+            (!hasCurrentLine || currentLine == targetLine)) {
+            if (hasCurrentLine) {
+                mergedContent.push_back(currentLine);
+            }
+        } else if (hasCurrentLine == hasBaseLine &&
+                   (!hasCurrentLine || currentLine == baseLine)) {
+            if (hasTargetLine) {
+                mergedContent.push_back(targetLine);
+            }
+        } else if (hasTargetLine == hasBaseLine &&
+                   (!hasTargetLine || targetLine == baseLine)) {
+            if (hasCurrentLine) {
+                mergedContent.push_back(currentLine);
+            }
+        } else {
+            hasConflict = true;
+            mergedContent.push_back("<<<<<<< HEAD");
+
+            if (hasCurrentLine) {
+                mergedContent.push_back(currentLine);
+            }
+
+            mergedContent.push_back("=======");
+
+            if (hasTargetLine) {
+                mergedContent.push_back(targetLine);
+            }
+
+            mergedContent.push_back(">>>>>>> " + targetBranchName);
+        }
+    }
+
+    return mergedContent;
+}
+
 }
 
 Repository::Repository(const std::string& rootPath)
@@ -689,6 +766,223 @@ void Repository::checkoutCommit(
 
     headCommitId = commitId;
     detachedHead = true;
+}
+
+int Repository::findCommonAncestorCommit(
+    int firstCommitId,
+    int secondCommitId
+) const {
+    if (!hasCommit(firstCommitId) || !hasCommit(secondCommitId)) {
+        throw std::invalid_argument(
+            "Cannot find a common ancestor for an unknown commit."
+        );
+    }
+
+    std::map<int, int> firstDistances;
+    std::vector<int> pending;
+    pending.push_back(firstCommitId);
+    firstDistances[firstCommitId] = 0;
+
+    for (std::size_t index = 0; index < pending.size(); ++index) {
+        int currentId = pending[index];
+        const std::vector<int>& parents =
+            commitHistory.at(currentId).getParentIds();
+
+        for (std::size_t i = 0; i < parents.size(); ++i) {
+            if (!hasCommit(parents[i]) ||
+                firstDistances.find(parents[i]) != firstDistances.end()) {
+                continue;
+            }
+
+            firstDistances[parents[i]] =
+                firstDistances[currentId] + 1;
+            pending.push_back(parents[i]);
+        }
+    }
+
+    std::map<int, int> secondDistances;
+    pending.clear();
+    pending.push_back(secondCommitId);
+    secondDistances[secondCommitId] = 0;
+
+    for (std::size_t index = 0; index < pending.size(); ++index) {
+        int currentId = pending[index];
+        const std::vector<int>& parents =
+            commitHistory.at(currentId).getParentIds();
+
+        for (std::size_t i = 0; i < parents.size(); ++i) {
+            if (!hasCommit(parents[i]) ||
+                secondDistances.find(parents[i]) != secondDistances.end()) {
+                continue;
+            }
+
+            secondDistances[parents[i]] =
+                secondDistances[currentId] + 1;
+            pending.push_back(parents[i]);
+        }
+    }
+
+    int bestAncestorId = -1;
+    int bestDistance = 0;
+
+    for (std::map<int, int>::const_iterator it = firstDistances.begin();
+         it != firstDistances.end(); ++it) {
+        std::map<int, int>::const_iterator other =
+            secondDistances.find(it->first);
+
+        if (other == secondDistances.end()) {
+            continue;
+        }
+
+        int totalDistance = it->second + other->second;
+
+        if (bestAncestorId == -1 ||
+            totalDistance < bestDistance ||
+            (totalDistance == bestDistance &&
+             it->first > bestAncestorId)) {
+            bestAncestorId = it->first;
+            bestDistance = totalDistance;
+        }
+    }
+
+    return bestAncestorId;
+}
+
+FileSnapshot Repository::buildMergeSnapshot(
+    int baseCommitId,
+    int targetCommitId,
+    const std::string& targetBranchName,
+    std::vector<std::string>& conflictedFiles,
+    std::vector<std::string>& modifyDeleteFiles
+) const {
+    if (detachedHead) {
+        throw std::runtime_error(
+            "Cannot prepare a merge while in detached HEAD state."
+        );
+    }
+
+    if (mergeInProgress) {
+        throw std::runtime_error(
+            "A merge is already in progress."
+        );
+    }
+
+    if (headCommitId == -1 || !hasCommit(headCommitId)) {
+        throw std::runtime_error(
+            "Current HEAD does not point to a valid commit."
+        );
+    }
+
+    if (!hasCommit(baseCommitId) || !hasCommit(targetCommitId)) {
+        throw std::invalid_argument(
+            "Merge snapshot references an unknown commit."
+        );
+    }
+
+    if (targetCommitId == headCommitId) {
+        throw std::invalid_argument(
+            "Merge target must differ from HEAD."
+        );
+    }
+
+    if (targetBranchName.empty()) {
+        throw std::invalid_argument(
+            "Target branch name cannot be empty."
+        );
+    }
+
+    const FileSnapshot& baseSnapshot =
+        commitHistory.at(baseCommitId).getSnapshot();
+    const FileSnapshot& currentSnapshot =
+        commitHistory.at(headCommitId).getSnapshot();
+    const FileSnapshot& targetSnapshot =
+        commitHistory.at(targetCommitId).getSnapshot();
+
+    std::set<std::string> allPaths;
+    for (FileSnapshot::const_iterator it = baseSnapshot.begin();
+         it != baseSnapshot.end(); ++it) {
+        allPaths.insert(it->first);
+    }
+    for (FileSnapshot::const_iterator it = currentSnapshot.begin();
+         it != currentSnapshot.end(); ++it) {
+        allPaths.insert(it->first);
+    }
+    for (FileSnapshot::const_iterator it = targetSnapshot.begin();
+         it != targetSnapshot.end(); ++it) {
+        allPaths.insert(it->first);
+    }
+
+    FileSnapshot result;
+    conflictedFiles.clear();
+    modifyDeleteFiles.clear();
+
+    for (std::set<std::string>::const_iterator path = allPaths.begin();
+         path != allPaths.end(); ++path) {
+        FileSnapshot::const_iterator baseIt = baseSnapshot.find(*path);
+        FileSnapshot::const_iterator currentIt = currentSnapshot.find(*path);
+        FileSnapshot::const_iterator targetIt = targetSnapshot.find(*path);
+
+        bool inBase = baseIt != baseSnapshot.end();
+        bool inCurrent = currentIt != currentSnapshot.end();
+        bool inTarget = targetIt != targetSnapshot.end();
+
+        FileContent emptyContent;
+        const FileContent& baseContent =
+            inBase ? baseIt->second : emptyContent;
+        const FileContent& currentContent =
+            inCurrent ? currentIt->second : emptyContent;
+        const FileContent& targetContent =
+            inTarget ? targetIt->second : emptyContent;
+
+        if (currentContent == targetContent &&
+            inCurrent == inTarget) {
+            if (inCurrent) {
+                result[*path] = currentContent;
+            }
+            continue;
+        }
+
+        if (currentContent == baseContent && inCurrent == inBase) {
+            if (inTarget) {
+                result[*path] = targetContent;
+            }
+            continue;
+        }
+
+        if (targetContent == baseContent && inTarget == inBase) {
+            if (inCurrent) {
+                result[*path] = currentContent;
+            }
+            continue;
+        }
+
+        if (!inCurrent || !inTarget) {
+            const FileContent& changedContent =
+                inCurrent ? currentContent : targetContent;
+
+            result[*path] = changedContent;
+            conflictedFiles.push_back(*path);
+            modifyDeleteFiles.push_back(*path);
+            continue;
+        }
+
+        bool hasConflict = false;
+        FileContent mergedContent = mergeFileContents(
+            baseContent,
+            currentContent,
+            targetContent,
+            targetBranchName,
+            hasConflict
+        );
+
+        result[*path] = mergedContent;
+
+        if (hasConflict) {
+            conflictedFiles.push_back(*path);
+        }
+    }
+
+    return result;
 }
 
 void Repository::fastForwardCurrentBranch(
