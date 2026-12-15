@@ -200,6 +200,9 @@ void executeGitCommand(
         const std::string target = readSingleArgument(input);
         std::cout << gitEngine.checkout(target) << std::endl;
     }
+    else if (command == "diff") {
+        printLines(gitEngine.diff(readSingleArgument(input)));
+    }
     else if (command == "status") {
         std::string extra;
         if (input >> extra) {

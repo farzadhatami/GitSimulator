@@ -352,6 +352,13 @@ std::string GitEngine::checkout(const std::string& target) {
     return "HEAD is now at " + std::to_string(commitId);
 }
 
+std::vector<std::string> GitEngine::diff(
+    const std::string& fileName
+) const {
+    ensureRepository();
+    return repository->diffFile(fileName, fileSystem);
+}
+
 std::vector<std::string> GitEngine::status() const {
     ensureRepository();
 

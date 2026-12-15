@@ -42,6 +42,7 @@ public:
     void createBranch(const std::string& branchName);
     void deleteBranch(const std::string& branchName);
     std::string checkout(const std::string& target);
+    std::vector<std::string> diff(const std::string& fileName) const;
 
     std::vector<std::string> status() const;
     std::vector<std::string> log() const;
