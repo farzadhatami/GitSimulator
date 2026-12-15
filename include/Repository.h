@@ -34,6 +34,7 @@ private:
     std::set<std::string> unresolvedConflicts;
 
     bool isValidBranchName(const std::string& branchName) const;
+    bool isAncestorCommit(int ancestorId, int descendantId) const;
 
     void checkoutSnapshot(
         const FileSnapshot& targetSnapshot,
@@ -94,6 +95,11 @@ public:
 
     void checkoutCommit(
         int commitId,
+        FileSystem& fileSystem
+    );
+
+    void fastForwardCurrentBranch(
+        int targetCommitId,
         FileSystem& fileSystem
     );
 

@@ -221,6 +221,46 @@ bool Repository::hasCommit(int commitId) const {
     return commitHistory.find(commitId) != commitHistory.end();
 }
 
+bool Repository::isAncestorCommit(
+    int ancestorId,
+    int descendantId
+) const {
+    if (!hasCommit(ancestorId) || !hasCommit(descendantId)) {
+        return false;
+    }
+
+    std::vector<int> pending;
+    std::set<int> visited;
+
+    pending.push_back(descendantId);
+
+    while (!pending.empty()) {
+        int currentId = pending.back();
+        pending.pop_back();
+
+        if (currentId == ancestorId) {
+            return true;
+        }
+
+        if (visited.find(currentId) != visited.end()) {
+            continue;
+        }
+
+        visited.insert(currentId);
+
+        const std::vector<int>& parents =
+            commitHistory.at(currentId).getParentIds();
+
+        for (std::size_t i = 0; i < parents.size(); ++i) {
+            if (hasCommit(parents[i])) {
+                pending.push_back(parents[i]);
+            }
+        }
+    }
+
+    return false;
+}
+
 bool Repository::isValidBranchName(
     const std::string& branchName
 ) const {
@@ -649,6 +689,53 @@ void Repository::checkoutCommit(
 
     headCommitId = commitId;
     detachedHead = true;
+}
+
+void Repository::fastForwardCurrentBranch(
+    int targetCommitId,
+    FileSystem& fileSystem
+) {
+    if (detachedHead) {
+        throw std::runtime_error(
+            "Cannot fast-forward while in detached HEAD state."
+        );
+    }
+
+    if (mergeInProgress) {
+        throw std::runtime_error(
+            "Cannot fast-forward while a merge is in progress."
+        );
+    }
+
+    if (headCommitId == -1 || !hasCommit(headCommitId)) {
+        throw std::runtime_error(
+            "Current HEAD does not point to a valid commit."
+        );
+    }
+
+    if (!hasCommit(targetCommitId)) {
+        throw std::runtime_error(
+            "Fast-forward target commit does not exist."
+        );
+    }
+
+    if (!isAncestorCommit(headCommitId, targetCommitId)) {
+        throw std::runtime_error(
+            "Fast-forward target is not a descendant of HEAD."
+        );
+    }
+
+    if (targetCommitId == headCommitId) {
+        return;
+    }
+
+    const FileSnapshot& targetSnapshot =
+        commitHistory.at(targetCommitId).getSnapshot();
+
+    checkoutSnapshot(targetSnapshot, fileSystem);
+
+    headCommitId = targetCommitId;
+    branches.at(headBranchName).setCommitId(targetCommitId);
 }
 
 std::vector<std::string> Repository::diffFile(
