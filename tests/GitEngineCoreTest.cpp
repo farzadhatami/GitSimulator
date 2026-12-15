@@ -60,6 +60,10 @@ int main() {
             containsLine(status, "  new file: first.txt"),
             "Staged new file was not reported by status."
         );
+        require(
+            containsLine(status, "Staged changes:"),
+            "Status must use the required Staged changes section label."
+        );
 
         int firstCommit = gitEngine.commit("first commit");
         require(firstCommit == 1, "First commit ID should be 1.");
@@ -89,12 +93,30 @@ int main() {
 
         std::vector<std::string> history = gitEngine.log();
         require(
-            containsLine(history, "Message: update first file"),
+            containsLine(history, "update first file"),
             "Latest commit is missing from log."
         );
         require(
-            containsLine(history, "Message: first commit"),
+            containsLine(history, "first commit"),
             "First commit is missing from log."
+        );
+        bool hasFormattedDate = false;
+        for (std::size_t i = 0; i < history.size(); ++i) {
+            if (history[i].find("Date: ") == 0) {
+                const std::string date = history[i].substr(6);
+                hasFormattedDate =
+                    date.size() == 19 &&
+                    date[4] == '-' &&
+                    date[7] == '-' &&
+                    date[10] == ' ' &&
+                    date[13] == ':' &&
+                    date[16] == ':';
+                break;
+            }
+        }
+        require(
+            hasFormattedDate,
+            "Commit log must include a timestamp in YYYY-MM-DD HH:MM:SS format."
         );
 
         fileSystem.mkdir("nested");
@@ -129,11 +151,11 @@ int main() {
 
         status = gitEngine.status();
         require(
-            !containsLine(status, "Changes to be committed:"),
+            !containsLine(status, "Staged changes:"),
             "Reset should remove the selected file from staging."
         );
         require(
-            containsLine(status, "Changes not staged for commit:") &&
+            containsLine(status, "Modified (not staged):") &&
             containsLine(status, "  modified: nested/inside.txt"),
             "Reset should preserve the working-directory modification."
         );
@@ -148,6 +170,33 @@ int main() {
         require(
             containsLine(status, "  untracked.txt"),
             "Untracked file was not reported by status."
+        );
+
+        fileSystem.cd("nested");
+        fileSystem.echo("nested content", "inside.txt", false);
+        fileSystem.cd("..");
+
+        gitEngine.createBranch("side");
+        gitEngine.checkout("side");
+        fileSystem.touch("side-only.txt");
+        fileSystem.echo("side history", "side-only.txt", false);
+        gitEngine.add("side-only.txt");
+        gitEngine.commit("side-only commit");
+
+        gitEngine.checkout("main");
+        fileSystem.touch("main-only.txt");
+        fileSystem.echo("main history", "main-only.txt", false);
+        gitEngine.add("main-only.txt");
+        gitEngine.commit("main-only commit");
+
+        history = gitEngine.log();
+        require(
+            containsLine(history, "main-only commit"),
+            "Current branch commit is missing from log."
+        );
+        require(
+            !containsLine(history, "side-only commit"),
+            "Log must not include commits unreachable from the current HEAD."
         );
 
         std::cout << "All GitEngine core tests passed." << std::endl;

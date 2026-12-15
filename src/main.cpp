@@ -148,12 +148,19 @@ void executeGitCommand(
         }
 
         const std::string message = readQuotedArgument(input);
+
+        if (gitEngine.isDetachedHead()) {
+            throw std::runtime_error(
+                "Cannot commit while in detached HEAD state."
+            );
+        }
+
         const std::vector<std::string> beforeCommit = gitEngine.status();
         bool hasStagedChanges = false;
         bool isClean = false;
 
         for (std::size_t i = 0; i < beforeCommit.size(); ++i) {
-            if (beforeCommit[i] == "Changes to be committed:") {
+            if (beforeCommit[i] == "Staged changes:") {
                 hasStagedChanges = true;
             }
             if (beforeCommit[i] == "nothing to commit, working tree clean") {

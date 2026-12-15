@@ -135,7 +135,7 @@ int main() {
                     fileSystem.fileExistsByAbsolutePath("/auto-merge/feature.txt"),
                     "Three-way merge did not preserve both branch changes.");
             require(contains(engine.log(),
-                    "Message: Merge branch 'feature' into main"),
+                    "Merge branch 'feature' into main"),
                     "Merge commit did not use the required default message.");
         }
 

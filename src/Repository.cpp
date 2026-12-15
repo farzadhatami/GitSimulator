@@ -1197,6 +1197,30 @@ FileSnapshot Repository::buildMergeSnapshot(
             continue;
         }
 
+        // If both branches independently added the same path, different
+        // file contents are a conflict even when one version only adds
+        // trailing lines that do not overlap by line index.
+        if (!inBase && inCurrent && inTarget &&
+            currentContent != targetContent) {
+            FileContent conflictContent;
+            conflictContent.push_back("<<<<<<< HEAD");
+
+            for (std::size_t i = 0; i < currentContent.size(); ++i) {
+                conflictContent.push_back(currentContent[i]);
+            }
+
+            conflictContent.push_back("=======");
+
+            for (std::size_t i = 0; i < targetContent.size(); ++i) {
+                conflictContent.push_back(targetContent[i]);
+            }
+
+            conflictContent.push_back(">>>>>>> " + targetBranchName);
+            result[*path] = conflictContent;
+            conflictedFiles.push_back(*path);
+            continue;
+        }
+
         bool hasConflict = false;
         FileContent mergedContent = mergeFileContents(
             baseContent,

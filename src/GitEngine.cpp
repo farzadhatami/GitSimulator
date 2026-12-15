@@ -8,6 +8,8 @@
 #include <climits>
 #include <sstream>
 #include <stdexcept>
+#include <ctime>
+#include <set>
 
 namespace {
 
@@ -124,6 +126,11 @@ bool GitEngine::isPathInsideDirectory(
 
 bool GitEngine::isInitialized() const {
     return repository != NULL;
+}
+
+bool GitEngine::isDetachedHead() const {
+    ensureRepository();
+    return repository->isDetachedHead();
 }
 
 void GitEngine::init() {
@@ -467,7 +474,7 @@ std::vector<std::string> GitEngine::status() const {
     }
 
     if (hasStagedChanges) {
-        result.push_back("Changes to be committed:");
+        result.push_back("Staged changes:");
 
         for (FileSnapshot::const_iterator it = headSnapshot.begin();
              it != headSnapshot.end(); ++it) {
@@ -514,7 +521,7 @@ std::vector<std::string> GitEngine::status() const {
     }
 
     if (hasUnstagedChanges) {
-        result.push_back("Changes not staged for commit:");
+        result.push_back("Modified (not staged):");
 
         for (FileSnapshot::const_iterator it = staging.begin();
              it != staging.end(); ++it) {
@@ -577,8 +584,46 @@ std::vector<std::string> GitEngine::log() const {
     std::vector<std::string> result;
     const std::map<int, Commit>& history = repository->getCommitHistory();
 
+    if (repository->getHeadCommitId() == -1) {
+        result.push_back("No commits yet.");
+        return result;
+    }
+
+    // Only commits reachable from HEAD belong to the current branch history.
+    std::set<int> reachableCommits;
+    std::vector<int> pending;
+    pending.push_back(repository->getHeadCommitId());
+
+    while (!pending.empty()) {
+        const int currentId = pending.back();
+        pending.pop_back();
+
+        if (!repository->hasCommit(currentId) ||
+            reachableCommits.find(currentId) != reachableCommits.end()) {
+            continue;
+        }
+
+        reachableCommits.insert(currentId);
+
+        const std::vector<int>& parents =
+            history.at(currentId).getParentIds();
+
+        for (std::size_t i = 0; i < parents.size(); ++i) {
+            if (reachableCommits.find(parents[i]) ==
+                reachableCommits.end()) {
+                pending.push_back(parents[i]);
+            }
+        }
+    }
+
+    // Commit IDs increase globally, so descending IDs give the required
+    // newest-to-oldest ordering after filtering by reachability.
     for (std::map<int, Commit>::const_reverse_iterator it = history.rbegin();
          it != history.rend(); ++it) {
+        if (reachableCommits.find(it->first) == reachableCommits.end()) {
+            continue;
+        }
+
         const Commit& commitData = it->second;
         std::ostringstream line;
         line << "commit " << commitData.getId();
@@ -587,12 +632,25 @@ std::vector<std::string> GitEngine::log() const {
             "Author: " + commitData.getAuthorName() +
             " <" + commitData.getAuthorEmail() + ">"
         );
-        result.push_back("Message: " + commitData.getMessage());
-        result.push_back("");
-    }
 
-    if (result.empty()) {
-        result.push_back("No commits yet.");
+        char formattedDate[20] = "";
+        const std::time_t timestamp = commitData.getTimestamp();
+        const std::tm* localTime = std::localtime(&timestamp);
+
+        if (localTime != NULL &&
+            std::strftime(
+                formattedDate,
+                sizeof(formattedDate),
+                "%Y-%m-%d %H:%M:%S",
+                localTime
+            ) > 0) {
+            result.push_back(std::string("Date: ") + formattedDate);
+        } else {
+            result.push_back("Date: unavailable");
+        }
+
+        result.push_back(commitData.getMessage());
+        result.push_back("");
     }
 
     return result;

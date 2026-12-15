@@ -167,6 +167,72 @@ int main() {
             "Building a merge snapshot unexpectedly changed repository state."
         );
 
+        // A path added independently on both branches must conflict when
+        // the two added files have different contents, even if one is a
+        // prefix of the other.
+        FileSystem addedFileSystem;
+        addedFileSystem.mkdir("added-file-project");
+        addedFileSystem.cd("added-file-project");
+
+        Repository addedFileRepository(addedFileSystem.pwd());
+        UserConfig addedFileUser;
+        addedFileUser.setUserName("Mohammad");
+        addedFileUser.setUserEmail("mohammad@example.com");
+
+        addedFileSystem.touch("base.txt");
+        addedFileSystem.echo("base", "base.txt", false);
+        addedFileRepository.addFileToStaging(
+            "base.txt",
+            addedFileSystem.cat("base.txt")
+        );
+        const int addedFileBaseId =
+            addedFileRepository.createCommit("base", addedFileUser);
+
+        addedFileRepository.createBranch("feature");
+        addedFileRepository.checkoutBranch("feature", addedFileSystem);
+        addedFileSystem.touch("same-added.txt");
+        addedFileSystem.echo("common", "same-added.txt", false);
+        addedFileSystem.echo("feature extra", "same-added.txt", true);
+        addedFileRepository.addFileToStaging(
+            "same-added.txt",
+            addedFileSystem.cat("same-added.txt")
+        );
+        const int addedFileFeatureId =
+            addedFileRepository.createCommit("feature add", addedFileUser);
+
+        addedFileRepository.checkoutBranch("main", addedFileSystem);
+        addedFileSystem.touch("same-added.txt");
+        addedFileSystem.echo("common", "same-added.txt", false);
+        addedFileRepository.addFileToStaging(
+            "same-added.txt",
+            addedFileSystem.cat("same-added.txt")
+        );
+        addedFileRepository.createCommit("main add", addedFileUser);
+
+        std::vector<std::string> addedFileConflicts;
+        std::vector<std::string> addedFileModifyDeleteConflicts;
+        FileSnapshot addedFileMerge = addedFileRepository.buildMergeSnapshot(
+            addedFileBaseId,
+            addedFileFeatureId,
+            "feature",
+            addedFileConflicts,
+            addedFileModifyDeleteConflicts
+        );
+
+        require(
+            std::find(
+                addedFileConflicts.begin(),
+                addedFileConflicts.end(),
+                "same-added.txt"
+            ) != addedFileConflicts.end(),
+            "Different contents added at the same path must conflict."
+        );
+        require(
+            addedFileMerge.at("same-added.txt").front() == "<<<<<<< HEAD" &&
+            addedFileMerge.at("same-added.txt").back() == ">>>>>>> feature",
+            "A conflict for independently added files must contain markers."
+        );
+
         std::cout << "All Repository three-way merge planning tests passed."
                   << std::endl;
         return 0;

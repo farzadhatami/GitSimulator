@@ -115,6 +115,18 @@ int main() {
             fileSystem.cat("base.txt").at(0) == "version 1",
             "Detached checkout should restore the selected commit."
         );
+
+        bool detachedCommitRejected = false;
+        try {
+            gitEngine.commit("must not be committed");
+        } catch (const std::exception&) {
+            detachedCommitRejected = true;
+        }
+        require(
+            detachedCommitRejected,
+            "Commits must be rejected while HEAD is detached."
+        );
+
         require(
             gitEngine.checkout("feature") == "Switched to branch 'feature'",
             "Checking out a branch should leave detached HEAD."

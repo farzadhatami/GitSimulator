@@ -32,6 +32,7 @@ public:
     GitEngine& operator=(const GitEngine&) = delete;
 
     bool isInitialized() const;
+    bool isDetachedHead() const;
 
     void init();
     void add(const std::string& path);
