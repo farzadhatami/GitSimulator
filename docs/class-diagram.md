@@ -137,7 +137,7 @@ classDiagram
     Repository ..> MergeResult : returns merge result
 
     Branch ..> Commit : stores commitId as integer
-
+```
 
 The following type aliases are defined in `include/Types.h` (they are not a separate class):
 
