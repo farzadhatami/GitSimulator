@@ -1,40 +1,55 @@
 ﻿# Module Interface Contract
 
+This document describes the responsibilities and data boundaries of the current implementation. It is a module-level contract, not a list of every public method signature.
+
 ## 1. Shared Data Types
 
-The following types are shared between FileSystem and Repository:
+The main shared data types include:
 
-- FileContent: std::vector<std::string>
-- FileSnapshot: std::map<std::string, FileContent>
+- `FileContent`: `std::vector<std::string>`
+- `FileSnapshot`: a mapping from file paths to file contents.
 
-Snapshot keys stored in Repository are paths relative to repository root.
+Repository staging and commit snapshots use paths relative to the repository root. FileSystem operations use virtual file-system paths.
 
 ## 2. FileSystem Module
 
-Owner: Farzad Hatami
-
 Responsibilities:
-- Maintain the virtual filesystem tree.
-- Maintain the current working directory.
-- Implement pwd, mkdir, cd, ls, touch, echo, cat, and rm.
+
+- Maintain the virtual directory tree and current working directory.
+- Implement `pwd`, `mkdir`, `cd`, `ls`, `touch`, `echo`, `cat`, and `rm`.
 - Validate file and directory names.
 - Provide file access for GitEngine.
 - Support reading, writing, and removing files by absolute virtual path.
-- Provide recursive file snapshots for a requested directory.
+- Provide recursive file snapshots.
+- Provide directory-path snapshots for repository checkout and merge operations.
 
-Git-related boundary:
+Boundary rules:
+
 - FileSystem does not implement Git commands.
 - FileSystem does not store commits, branches, HEAD, or staging data.
-- FileSystem snapshot paths are absolute virtual paths.
-- GitEngine converts these paths to repository-relative paths.
+- FileSystem owns the virtual workspace.
+- Empty directories are not included in commit file snapshots.
 
-## 3. Repository Module
+## 3. Directory and File Modules
 
-Owner: Mohammad ShahPasand
+Directory responsibilities:
+
+- Own child files and subdirectories.
+- Provide entry lookup and creation.
+- Remove files.
+- Remove directories only when they are empty.
+
+File responsibilities:
+
+- Store a file name and its line-based content.
+- Replace or append content through the supported interface.
+
+## 4. Repository Module
 
 Responsibilities:
+
 - Maintain repository initialization state and root path.
-- Maintain staging snapshot.
+- Maintain the staging snapshot.
 - Maintain commit history.
 - Maintain branches and HEAD state.
 - Maintain detached HEAD state.
@@ -42,51 +57,70 @@ Responsibilities:
 - Provide controlled access to repository data.
 
 Data rules:
+
 - Staging and commit snapshots use repository-relative paths.
-- Commit IDs start at 1 and increase per repository.
-- A merge commit stores two parent IDs.
-- Repository does not own the virtual filesystem.
+- Commit IDs start at 1 and increase sequentially within a repository.
+- A merge commit records two parent commit references.
+- Repository does not own the virtual file system.
 - Repository does not own global user configuration.
 
-## 4. UserConfig Module
+## 5. Commit and Branch Modules
+
+Commit responsibilities:
+
+- Store commit metadata and tracked-file snapshot.
+- Store parent commit references.
+
+Branch responsibilities:
+
+- Store a branch name.
+- Identify the commit at the branch tip.
+
+## 6. UserConfig Module
 
 Responsibilities:
-- Store current user's name and email.
+
+- Store the current user's name and email.
 - Allow configuration before repository initialization.
-- Provide configured identity to GitEngine when creating commits.
+- Provide the configured identity to GitEngine when creating commits.
 
 UserConfig is independent of Repository.
 
-## 5. GitEngine Module
+## 7. GitEngine Module
 
 Responsibilities:
+
 - Coordinate FileSystem, Repository, and UserConfig.
 - Implement Git commands required by Phase 1 and Phase 2.
 - Convert paths between working-directory, absolute virtual, and repository-relative forms.
 - Update staging and commit snapshots.
-- Implement branch, checkout, diff, merge, and conflict resolution.
+- Implement branch, checkout, diff, merge, and conflict-related operations.
 
-GitEngine must not directly modify private data of other classes.
+Boundary rules:
 
-## 6. Application and CommandParser
+- GitEngine uses the public interfaces of collaborating classes.
+- Repository owns repository state; GitEngine coordinates operations on that state.
+- FileSystem remains responsible for virtual workspace operations.
 
-Application:
-- Owns the main command loop.
-- Coordinates command execution.
-- Catches exceptions and continues after invalid commands.
+## 8. Command-line Interface
 
-CommandParser:
-- Parses commands and arguments.
-- Preserves quoted text.
-- Reports invalid command syntax through exceptions.
+The command-line interface is implemented in `src/main.cpp`, not as separate Application or CommandParser classes.
 
-## 7. General Rules
+Responsibilities:
+
+- Read user commands.
+- Parse command arguments and quoted text using helper functions.
+- Dispatch commands to FileSystem and GitEngine.
+- Catch command exceptions and continue the command loop.
+- Stop the application when `exit` is entered.
+
+## 9. General Rules
 
 - C++11 only.
-- No struct.
+- Do not use `struct`.
 - Separate header and source files.
-- Private data with controlled public interfaces.
-- Use std::map where deterministic ordering is required.
+- Keep data members encapsulated.
 - Use exceptions for invalid operations.
-- No disk persistence in Phase 1 or Phase 2.
-- No Phase 3 or Phase 4 implementation.
+- Use ordered containers where deterministic ordering is required.
+- No disk persistence for simulator data in Phase 1 or Phase 2.
+- Do not implement Phase 3 or Phase 4 features as part of this scope.
