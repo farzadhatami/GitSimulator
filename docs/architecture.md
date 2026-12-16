@@ -1,68 +1,99 @@
 ﻿# GitSimulator Architecture
 
-## Scope
-Phase 1 and Phase 2 only.
-The virtual filesystem and Git data are stored in memory.
-No persistence or Phase 3/4 features.
+## 1. Scope
 
-## Core Classes
+The application implements Phase 1 and Phase 2 of the assignment.
+
+The simulated workspace, repository data, staging area, commits, branches, and merge state are maintained in memory. The application does not persist simulator data to disk.
+
+Phase 3 and Phase 4 are outside the current implementation scope.
+
+## 2. Main Components
 
 ### FileSystem
-- Owns the virtual root and current directory.
-- Implements pwd, mkdir, cd, ls, touch, echo, cat, and rm.
-- Provides file lookup and workspace snapshots.
-- Stores file content as vector<string>.
+- Owns the virtual root directory and current working directory.
+- Implements `pwd`, `mkdir`, `cd`, `ls`, `touch`, `echo`, `cat`, and `rm`.
+- Resolves virtual directory paths.
+- Provides file access by absolute virtual path for repository operations.
+- Creates recursive file snapshots.
+- Stores file content as `std::vector<std::string>`.
 
-### File and Directory
-- Represent text files and directories.
-- Directory owns its child files and subdirectories.
-- Empty directories are excluded from commit snapshots.
+### Directory
+- Represents a directory in the virtual file system.
+- Owns its child files and subdirectories.
+- Provides lookup, creation, and removal operations.
+- Removes directories only when they are empty.
+
+### File
+- Represents a text file in the virtual file system.
+- Stores its content as lines of text.
+- Supports replacing and appending file content.
 
 ### UserConfig
 - Stores the configured username and email.
-- Is independent of Repository.
-- Can be configured before git init.
+- Is independent of the Repository.
+- Can be configured before repository initialization.
 
 ### Repository
-- Owns the staging snapshot, commits, branches, and HEAD.
-- Maintains commit IDs sequentially, starting at 1 per repository.
-- Stores commit snapshots and parent commit IDs.
+- Maintains repository initialization state and root path.
+- Owns the staging snapshot, commit history, branches, and HEAD state.
+- Maintains detached HEAD and merge state.
+- Tracks unresolved merge conflicts.
+- Assigns sequential commit IDs starting at 1 for each repository.
+- Stores tracked file snapshots using paths relative to the repository root.
 
 ### Commit
-- Stores ID, parent IDs, message, author, email,
-  timestamp, and a complete tracked-file snapshot.
+- Stores the commit ID, message, author identity, timestamp, and tracked-file snapshot.
+- Stores parent commit references.
+- Supports ordinary commits and merge commits with two parents.
 
 ### Branch
-- Stores a branch name and its target commit ID.
+- Represents a named branch and its target commit.
 
 ### GitEngine
-- Implements Git operations required by Phase 1 and Phase 2.
 - Coordinates FileSystem, Repository, and UserConfig.
-- Handles add, reset, commit, status, log, branch,
-  checkout, diff, merge, and conflict resolution.
+- Implements the simulator's Git operations.
+- Handles staging, commit creation, status, and history.
+- Implements branch, checkout, diff, merge, and conflict-related operations.
+- Converts paths between the current working directory, absolute virtual paths, and repository-relative paths.
 
-### CommandParser
-- Parses commands and arguments.
-- Preserves quoted text, including echo content.
+### Command-line interface
 
-### Application
-- Owns the application lifecycle and command loop.
-- Coordinates CommandParser, FileSystem, UserConfig, and GitEngine.
-- Catches command exceptions and continues execution.
+The command-line interface is implemented in `src/main.cpp`.
 
-## Design Rules
-- C++11.
-- Classes only; do not use struct.
-- Separate header and source files.
-- Encapsulation and clear public interfaces.
-- Use exceptions for command errors.
+- Helper functions parse command arguments and quoted text.
+- Command execution is dispatched through functions in the source file.
+- The main loop reads commands and prints the `$` prompt.
+- Exceptions are caught at the command loop so an invalid command does not terminate the application.
+- The `exit` command ends the loop.
+
+`Application` and `CommandParser` are not separate classes in the current implementation.
+
+## 3. Main Relationships
+
+- FileSystem owns the virtual root Directory.
+- Directory owns its child File and Directory objects.
+- GitEngine coordinates FileSystem, Repository, and UserConfig.
+- Repository maintains Commit and Branch data.
+- Branch identifies the commit at the branch tip.
+- Commit records its parent commit references and file snapshot.
+
+See [class-diagram.md](class-diagram.md) for the UML class diagram.
+
+## 4. Design Rules
+
+- Use C++11.
+- Use classes; do not use `struct`.
+- Keep declarations in header files and implementations in source files.
+- Encapsulate internal state behind public interfaces.
+- Use exceptions for invalid operations.
 - Use ordered containers where deterministic output is required.
-- Commit snapshots contain file paths relative to repository root.
-- Merge commits have two parent IDs.
-- All phase 1 and 2 data remains in memory.
+- Store commit snapshot paths relative to the repository root.
+- Omit empty directories from commit file snapshots.
+- Keep simulator data in memory during Phase 1 and Phase 2.
 
-## Collaboration Boundaries
-- FileSystem implementation: Farzad.
-- Repository and Git data model: Mohammad.
-- Public interfaces and integration: both members.
-- Changes enter main through reviewed Pull Requests.
+## 5. Collaboration
+
+The project was developed collaboratively by Farzad Hatami and Mohammad ShahPasand. Their existing contributions and commit history are preserved.
+
+Changes are integrated into the main branch through reviewed pull requests.

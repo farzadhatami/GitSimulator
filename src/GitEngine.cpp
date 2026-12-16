@@ -143,6 +143,13 @@ void GitEngine::init() {
 
 void GitEngine::add(const std::string& path) {
     ensureRepository();
+    if (path.empty() ||
+        (path != "." &&
+         (path == ".." || path.find('/') != std::string::npos || path.find('\\') != std::string::npos))) {
+        throw std::invalid_argument(
+            "git add requires a file or directory name in the current directory."
+        );
+    }
 
     const std::string absolutePath = resolveAbsolutePath(path);
     const std::string& rootPath = repository->getRootPath();
@@ -251,6 +258,12 @@ int GitEngine::commit(const std::string& message) {
 
 void GitEngine::reset(const std::string& path) {
     ensureRepository();
+    if (path.empty() || path == "." || path == ".." ||
+        path.find('/') != std::string::npos || path.find('\\') != std::string::npos) {
+        throw std::invalid_argument(
+            "git reset requires a file name in the current directory."
+        );
+    }
 
     const std::string absolutePath = resolveAbsolutePath(path);
     const std::string& rootPath = repository->getRootPath();
