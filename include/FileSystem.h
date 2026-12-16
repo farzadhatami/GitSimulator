@@ -26,6 +26,12 @@ private:
         FileSnapshot& result
     ) const;
 
+    void collectDirectoryPaths(
+        const Directory& directory,
+        const std::string& absolutePath,
+        std::vector<std::string>& result
+    ) const;
+
 public:
     FileSystem();
 
@@ -52,9 +58,14 @@ public:
         const FileContent& content
     );
     void removeFileByAbsolutePath(const std::string& path);
+    void removeEmptyDirectoryByAbsolutePath(const std::string& path);
+    bool currentDirectoryIsWithinAbsolutePath(const std::string& path);
     bool fileExistsByAbsolutePath(const std::string& path);
 
     FileSnapshot snapshotFiles(const std::string& directoryPath);
+    std::vector<std::string> snapshotDirectories(
+        const std::string& directoryPath
+    );
 };
 
 #endif

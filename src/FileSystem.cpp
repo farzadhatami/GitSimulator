@@ -283,6 +283,50 @@ void FileSystem::removeFileByAbsolutePath(const std::string& path) {
     parent->removeFile(fileName);
 }
 
+void FileSystem::removeEmptyDirectoryByAbsolutePath(
+    const std::string& path
+) {
+    if (path.empty() || path[0] != '/') {
+        throw std::runtime_error("An absolute virtual path is required.");
+    }
+
+    const std::string::size_type slash = path.find_last_of('/');
+
+    if (slash == std::string::npos || slash == path.size() - 1) {
+        throw std::runtime_error("Invalid directory path: " + path);
+    }
+
+    const std::string parentPath =
+        slash == 0 ? "/" : path.substr(0, slash);
+    const std::string directoryName = path.substr(slash + 1);
+
+    validateName(directoryName);
+
+    Directory* parent = resolveDirectory(parentPath);
+    parent->removeEmptyDirectory(directoryName);
+}
+
+bool FileSystem::currentDirectoryIsWithinAbsolutePath(
+    const std::string& path
+) {
+    if (path.empty() || path[0] != '/') {
+        throw std::runtime_error("An absolute virtual path is required.");
+    }
+
+    Directory* target = resolveDirectory(path);
+    Directory* current = current_;
+
+    while (current != NULL) {
+        if (current == target) {
+            return true;
+        }
+
+        current = current->getParent();
+    }
+
+    return false;
+}
+
 bool FileSystem::fileExistsByAbsolutePath(const std::string& path) {
     if (path.empty() || path[0] != '/') {
         return false;
@@ -337,6 +381,25 @@ void FileSystem::collectSnapshot(
     }
 }
 
+void FileSystem::collectDirectoryPaths(
+    const Directory& directory,
+    const std::string& absolutePath,
+    std::vector<std::string>& result
+) const {
+    const Directory::DirectoryMap& directories =
+        directory.getDirectories();
+
+    for (Directory::DirectoryMap::const_iterator it = directories.begin();
+         it != directories.end(); ++it) {
+        const std::string childPath =
+            absolutePath == "/" ? "/" + it->first :
+            absolutePath + "/" + it->first;
+
+        result.push_back(childPath);
+        collectDirectoryPaths(*it->second, childPath, result);
+    }
+}
+
 FileSnapshot FileSystem::snapshotFiles(
     const std::string& directoryPath
 ) {
@@ -344,6 +407,21 @@ FileSnapshot FileSystem::snapshotFiles(
     FileSnapshot result;
 
     collectSnapshot(
+        *directory,
+        getDirectoryPath(directory),
+        result
+    );
+
+    return result;
+}
+
+std::vector<std::string> FileSystem::snapshotDirectories(
+    const std::string& directoryPath
+) {
+    Directory* directory = resolveDirectory(directoryPath);
+    std::vector<std::string> result;
+
+    collectDirectoryPaths(
         *directory,
         getDirectoryPath(directory),
         result
