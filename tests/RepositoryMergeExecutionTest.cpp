@@ -262,6 +262,68 @@ int main() {
                     "Modify/delete resolution did not create a two-parent commit.");
         }
 
+        // A three-way merge can replace a tracked directory tree with a file.
+        {
+            FileSystem fs;
+            fs.mkdir("merge-path-transition");
+            fs.cd("merge-path-transition");
+            Repository repository(fs.pwd());
+
+            fs.mkdir("docs");
+            fs.cd("docs");
+            fs.touch("guide.txt");
+            fs.echo("guide", "guide.txt", false);
+            repository.addFileToStaging("docs/guide.txt", fs.cat("guide.txt"));
+            repository.createCommit("base directory", user);
+            fs.cd("..");
+
+            repository.createBranch("feature");
+            repository.checkoutBranch("feature", fs);
+
+            fs.cd("docs");
+            fs.rm("guide.txt");
+            fs.cd("..");
+            fs.removeEmptyDirectoryByAbsolutePath(
+                "/merge-path-transition/docs"
+            );
+            repository.stageFileDeletion("docs/guide.txt");
+            fs.touch("docs");
+            fs.echo("replacement file", "docs", false);
+            repository.addFileToStaging("docs", fs.cat("docs"));
+            int featureCommit = repository.createCommit(
+                "replace directory with file",
+                user
+            );
+
+            repository.checkoutBranch("main", fs);
+            fs.touch("main.txt");
+            fs.echo("main change", "main.txt", false);
+            repository.addFileToStaging("main.txt", fs.cat("main.txt"));
+            repository.createCommit("independent main change", user);
+
+            std::vector<std::string> conflicts;
+            std::vector<std::string> modifyDelete;
+            MergeResult result = repository.mergeBranch(
+                "feature", fs, user, conflicts, modifyDelete
+            );
+
+            require(result == MergeResult::MERGED,
+                    "Directory-to-file merge did not complete.");
+            require(fs.fileExistsByAbsolutePath(
+                        "/merge-path-transition/docs"),
+                    "Merged file was not created at the former directory path.");
+            require(fs.cat("docs")[0] == "replacement file",
+                    "Merged replacement file has incorrect content.");
+            require(!fs.fileExistsByAbsolutePath(
+                        "/merge-path-transition/docs/guide.txt"),
+                    "Tracked child file remained after directory-to-file merge.");
+            require(fs.fileExistsByAbsolutePath(
+                        "/merge-path-transition/main.txt"),
+                    "Independent main-branch change was lost.");
+            require(repository.getHeadCommitId() != featureCommit,
+                    "Three-way merge did not create a merge commit.");
+        }
+
         std::cout << "All Repository merge execution tests passed."
                   << std::endl;
         return 0;

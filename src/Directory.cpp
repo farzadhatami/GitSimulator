@@ -63,3 +63,20 @@ void Directory::removeFile(const std::string& name) {
 
     files_.erase(it);
 }
+
+void Directory::removeEmptyDirectory(const std::string& name) {
+    DirectoryMap::iterator it = directories_.find(name);
+
+    if (it == directories_.end()) {
+        throw std::runtime_error("Directory not found: " + name);
+    }
+
+    if (!it->second->getFiles().empty() ||
+        !it->second->getDirectories().empty()) {
+        throw std::runtime_error(
+            "Cannot remove a non-empty directory: " + name
+        );
+    }
+
+    directories_.erase(it);
+}

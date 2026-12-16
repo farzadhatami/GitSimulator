@@ -38,6 +38,7 @@ public:
     Directory& createDirectory(const std::string& name);
 
     void removeFile(const std::string& name);
+    void removeEmptyDirectory(const std::string& name);
 };
 
 #endif

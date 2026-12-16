@@ -585,8 +585,7 @@ void Repository::checkoutSnapshot(
     const FileSnapshot& targetSnapshot,
     FileSystem& fileSystem
 ) {
-    // FileSystem returns absolute paths, while Repository stores
-    // snapshot paths relative to the repository root.
+    // Collect the current file snapshot.
     FileSnapshot absoluteCurrentSnapshot =
         fileSystem.snapshotFiles(rootPath);
 
@@ -595,6 +594,18 @@ void Repository::checkoutSnapshot(
             absoluteCurrentSnapshot,
             rootPath
         );
+
+    // Collect all directories, including empty directories.
+    std::vector<std::string> absoluteDirectories =
+        fileSystem.snapshotDirectories(rootPath);
+
+    std::vector<std::string> relativeDirectories;
+
+    for (std::size_t i = 0; i < absoluteDirectories.size(); ++i) {
+        relativeDirectories.push_back(
+            toRelativePath(absoluteDirectories[i], rootPath)
+        );
+    }
 
     FileSnapshot previousSnapshot;
 
@@ -615,6 +626,7 @@ void Repository::checkoutSnapshot(
         );
     }
 
+    // Reject modified or deleted tracked files.
     for (FileSnapshot::const_iterator it = stagingArea.begin();
          it != stagingArea.end(); ++it) {
 
@@ -630,6 +642,7 @@ void Repository::checkoutSnapshot(
         }
     }
 
+    // Collect untracked files.
     std::vector<std::string> untrackedFiles;
 
     for (FileSnapshot::const_iterator it = currentSnapshot.begin();
@@ -640,6 +653,7 @@ void Repository::checkoutSnapshot(
         }
     }
 
+    // Check whether untracked files conflict with target files.
     for (std::size_t i = 0; i < untrackedFiles.size(); ++i) {
         for (FileSnapshot::const_iterator target =
                  targetSnapshot.begin();
@@ -680,6 +694,87 @@ void Repository::checkoutSnapshot(
         }
     }
 
+    // Find existing directories that conflict with target file paths.
+    // They can only be removed if they contain tracked descendants.
+    std::vector<std::string> directoriesToRemove;
+
+    for (std::size_t i = 0; i < relativeDirectories.size(); ++i) {
+        const std::string& directoryPath = relativeDirectories[i];
+
+        bool blockedByTargetFile = false;
+
+        for (FileSnapshot::const_iterator target =
+                 targetSnapshot.begin();
+             target != targetSnapshot.end(); ++target) {
+
+            const std::string& targetPath = target->first;
+
+            bool targetIsDirectoryPath =
+                targetPath == directoryPath;
+
+            bool targetIsAncestorOfDirectory =
+                directoryPath.size() > targetPath.size() &&
+                directoryPath.compare(
+                    0,
+                    targetPath.size(),
+                    targetPath
+                ) == 0 &&
+                directoryPath[targetPath.size()] == '/';
+
+            if (targetIsDirectoryPath ||
+                targetIsAncestorOfDirectory) {
+                blockedByTargetFile = true;
+                break;
+            }
+        }
+
+        if (!blockedByTargetFile) {
+            continue;
+        }
+
+        // Empty or untracked directories must never be removed.
+        bool hasTrackedDescendant = false;
+        const std::string directoryPrefix = directoryPath + "/";
+
+        for (FileSnapshot::const_iterator tracked =
+                 stagingArea.begin();
+             tracked != stagingArea.end(); ++tracked) {
+
+            if (tracked->first.size() >= directoryPrefix.size() &&
+                tracked->first.compare(
+                    0,
+                    directoryPrefix.size(),
+                    directoryPrefix
+                ) == 0) {
+
+                hasTrackedDescendant = true;
+                break;
+            }
+        }
+
+        if (!hasTrackedDescendant) {
+            throw std::runtime_error(
+                "Checkout blocked: untracked directory would be overwritten: " +
+                directoryPath
+            );
+        }
+
+        const std::string absoluteDirectoryPath =
+            toAbsolutePath(directoryPath, rootPath);
+
+        // Do not remove a directory containing the current working directory.
+        if (fileSystem.currentDirectoryIsWithinAbsolutePath(
+                absoluteDirectoryPath)) {
+
+            throw std::runtime_error(
+                "Checkout blocked: current directory would be removed: " +
+                directoryPath
+            );
+        }
+
+        directoriesToRemove.push_back(absoluteDirectoryPath);
+    }
+
     // Remove tracked files that do not exist in the target snapshot.
     for (FileSnapshot::const_iterator it = stagingArea.begin();
          it != stagingArea.end(); ++it) {
@@ -691,7 +786,29 @@ void Repository::checkoutSnapshot(
         }
     }
 
-    // Write target files using absolute paths required by FileSystem.
+    // Sort directories from deepest to shallowest.
+    for (std::size_t i = 0; i < directoriesToRemove.size(); ++i) {
+        for (std::size_t j = i + 1;
+             j < directoriesToRemove.size(); ++j) {
+
+            if (directoriesToRemove[j].size() >
+                directoriesToRemove[i].size()) {
+
+                std::string temporary = directoriesToRemove[i];
+                directoriesToRemove[i] = directoriesToRemove[j];
+                directoriesToRemove[j] = temporary;
+            }
+        }
+    }
+
+    // Remove only empty directories.
+    for (std::size_t i = 0; i < directoriesToRemove.size(); ++i) {
+        fileSystem.removeEmptyDirectoryByAbsolutePath(
+            directoriesToRemove[i]
+        );
+    }
+
+    // Write target files after conflicting directories are removed.
     for (FileSnapshot::const_iterator it = targetSnapshot.begin();
          it != targetSnapshot.end(); ++it) {
 
@@ -701,6 +818,7 @@ void Repository::checkoutSnapshot(
         );
     }
 
+    // Update staging only after the workspace has been updated successfully.
     stagingArea = targetSnapshot;
 }
 
@@ -773,6 +891,91 @@ void Repository::applyMergeSnapshot(
         }
     }
 
+    // Preflight directory/file path transitions before changing the workspace.
+    std::vector<std::string> directoriesToRemove;
+    std::vector<std::string> absoluteDirectories =
+        fileSystem.snapshotDirectories(rootPath);
+
+    for (std::size_t i = 0; i < absoluteDirectories.size(); ++i) {
+        const std::string directoryPath =
+            toRelativePath(absoluteDirectories[i], rootPath);
+        const std::string directoryPrefix = directoryPath + "/";
+        bool blockedByTargetFile = false;
+
+        for (FileSnapshot::const_iterator target = mergeSnapshot.begin();
+             target != mergeSnapshot.end(); ++target) {
+            const std::string& targetPath = target->first;
+
+            // A target file at this directory path, or above it,
+            // requires the existing directory tree to be removed.
+            if (targetPath == directoryPath ||
+                (directoryPath.size() > targetPath.size() &&
+                 directoryPath.compare(
+                     0,
+                     targetPath.size(),
+                     targetPath
+                 ) == 0 &&
+                 directoryPath[targetPath.size()] == '/')) {
+                blockedByTargetFile = true;
+                break;
+            }
+        }
+
+        if (!blockedByTargetFile) {
+            continue;
+        }
+
+        bool hasTrackedDescendant = false;
+        for (FileSnapshot::const_iterator tracked = headSnapshot.begin();
+             tracked != headSnapshot.end(); ++tracked) {
+            if (tracked->first.size() > directoryPath.size() &&
+                tracked->first.compare(
+                    0,
+                    directoryPrefix.size(),
+                    directoryPrefix
+                ) == 0) {
+                hasTrackedDescendant = true;
+                break;
+            }
+        }
+
+        if (!hasTrackedDescendant) {
+            throw std::runtime_error(
+                "Merge blocked: untracked directory would be overwritten: " +
+                directoryPath
+            );
+        }
+
+        for (FileSnapshot::const_iterator current = currentSnapshot.begin();
+             current != currentSnapshot.end(); ++current) {
+            if (current->first.size() > directoryPath.size() &&
+                current->first.compare(
+                    0,
+                    directoryPrefix.size(),
+                    directoryPrefix
+                ) == 0 &&
+                headSnapshot.find(current->first) == headSnapshot.end()) {
+                throw std::runtime_error(
+                    "Merge blocked: untracked file would be overwritten: " +
+                    current->first
+                );
+            }
+        }
+
+        const std::string absoluteDirectoryPath =
+            toAbsolutePath(directoryPath, rootPath);
+
+        if (fileSystem.currentDirectoryIsWithinAbsolutePath(
+                absoluteDirectoryPath)) {
+            throw std::runtime_error(
+                "Merge blocked: current directory would be removed: " +
+                directoryPath
+            );
+        }
+
+        directoriesToRemove.push_back(absoluteDirectoryPath);
+    }
+
     // Remove tracked files that are absent from the merge result.
     for (FileSnapshot::const_iterator it = headSnapshot.begin();
          it != headSnapshot.end(); ++it) {
@@ -784,6 +987,25 @@ void Repository::applyMergeSnapshot(
                 toAbsolutePath(it->first, rootPath)
             );
         }
+    }
+
+    // Remove only empty directories, deepest first. Never recurse.
+    for (std::size_t i = 0; i < directoriesToRemove.size(); ++i) {
+        for (std::size_t j = i + 1;
+             j < directoriesToRemove.size(); ++j) {
+            if (directoriesToRemove[j].size() >
+                directoriesToRemove[i].size()) {
+                std::string temporary = directoriesToRemove[i];
+                directoriesToRemove[i] = directoriesToRemove[j];
+                directoriesToRemove[j] = temporary;
+            }
+        }
+    }
+
+    for (std::size_t i = 0; i < directoriesToRemove.size(); ++i) {
+        fileSystem.removeEmptyDirectoryByAbsolutePath(
+            directoriesToRemove[i]
+        );
     }
 
     // Write merged files, including conflict markers where required.
